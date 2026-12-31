@@ -1,0 +1,23 @@
+services:
+  agentpost:
+    build: .
+    image: agentpost:latest
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    environment:
+      AGENTPOST_DATA_DIR: /data
+      AGENTPOST_TIMEZONE: ${AGENTPOST_TIMEZONE:-America/Bogota}
+      AGENTPOST_HOST: 0.0.0.0
+      AGENTPOST_PORT: 8765
+      # Required when binding to 0.0.0.0
+      AGENTPOST_API_TOKEN: ${AGENTPOST_API_TOKEN:?Set AGENTPOST_API_TOKEN in .env}
+      AGENTPOST_POLL_INTERVAL_SECONDS: ${AGENTPOST_POLL_INTERVAL_SECONDS:-60}
+      AGENTPOST_YOUTUBE_DAILY_QUOTA: ${AGENTPOST_YOUTUBE_DAILY_QUOTA:-10000}
+      AGENTPOST_LICENSE_KEY: ${AGENTPOST_LICENSE_KEY:-}
+      AGENTPOST_LICENSE_ENDPOINT: ${AGENTPOST_LICENSE_ENDPOINT:-}
+    volumes:
+      - agentpost_data:/data
+
+volumes:
+  agentpost_data:
