@@ -173,6 +173,8 @@ jobs:
           EOF
 
           gh release create "${TAG}" all-artifacts/* \
+            --repo "${GITHUB_REPOSITORY}" \
             --draft \
+            --verify-tag \
             --title "AgentPost ${TAG}" \
             --notes-file release-notes.md
