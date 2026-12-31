@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Calendar & Queue · AgentPost{% endblock %}
+{% block content %}
+<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1.25rem;">
+  <div>
+    <h1 style="margin-bottom:0.2rem;">Calendar &amp; Queue</h1>
+    <div class="muted">All times shown in {{ timezone }} (stored in UTC).</div>
+  </div>
+  <form method="get" action="/" style="display:flex; gap:0.6rem; align-items:center;">
+    <select name="channel" style="width:auto;">
+      <option value="">All channels</option>
+      {% for ch in channels %}
+        <option value="{{ ch.slug }}" {% if selected_channel == ch.slug %}selected{% endif %}>{{ ch.slug }}</option>
+      {% endfor %}
+    </select>
+    <select name="status" style="width:auto;">
+      <option value="">All statuses</option>
+      {% for st in ["draft", "scheduled", "uploading", "scheduled_remote", "published", "paused_quota", "needs_review", "failed", "canceled"] %}
+        <option value="{{ st }}" {% if selected_status == st %}selected{% endif %}>{{ st }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn-secondary">Filter</button>
+  </form>
+</div>
+
+<div class="card" style="padding:0; overflow-x:auto;">
+  <table>
+    <thead>
+      <tr>
+        <th>Date</th>
+        <th>Time</th>
+        <th>Channel</th>
+        <th>Type</th>
+        <th>Title</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in rows %}
+      <tr>
+        <td>{{ item.local_date }}</td>
+        <td>{{ item.local_time }}</td>
+        <td><code>{{ item.channel_slug }}</code></td>
+        <td>{{ item.pub.content_type }}</td>
+        <td><a href="/publications/{{ item.pub.id }}">{{ item.pub.title }}</a></td>
+        <td><span class="pill pill-{{ item.pub.status }}">{{ item.pub.status }}</span></td>
+        <td><a class="btn btn-secondary" href="/publications/{{ item.pub.id }}">Inspect</a></td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="7" class="muted" style="text-align:center; padding:2rem;">
+          No publications yet. Import a schedule via CLI or connect your coding agent via MCP.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
