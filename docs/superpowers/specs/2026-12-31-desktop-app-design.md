@@ -1,5 +1,7 @@
 # AgentPost Desktop Application & Cross-Platform Release — Design Document
 
+> **Note:** Historical document from the initial MIT draft; the active license is **AGPL-3.0-only** (see [LICENSE](../../../LICENSE) and [LICENSE-NOTICE.md](../../../LICENSE-NOTICE.md)).
+
 **Date:** 2026-12-31  
 **Author:** Camilo Muñoz & Antigravity  
 **Status:** Approved  

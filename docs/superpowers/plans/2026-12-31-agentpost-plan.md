@@ -1,5 +1,7 @@
 # AgentPost v1 Implementation Plan
 
+> **Note:** Historical document from the initial MIT draft; the active license is **AGPL-3.0-only** (see [LICENSE](../../../LICENSE) and [LICENSE-NOTICE.md](../../../LICENSE-NOTICE.md)).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build v1 of AgentPost — a self-hosted, MIT open-source, MCP-first video scheduler and uploader for YouTube (long-form + Shorts) and TikTok, supporting local files & Google Drive, dual API + Playwright adapters, a Typer CLI, an MCP server (`stdio` + `/mcp`), and a lightweight FastAPI + HTMX Web UI.
