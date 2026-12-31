@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from agentpost.adapters.base import PlatformAdapter
 from agentpost.adapters.tiktok_api import TikTokApiAdapter
+from agentpost.adapters.tiktok_pw import TikTokStudioPlaywrightAdapter
 from agentpost.adapters.youtube_api import YouTubeApiAdapter
+from agentpost.adapters.youtube_pw import YouTubeStudioPlaywrightAdapter
 from agentpost.config import Settings
 from agentpost.core.errors import NotFoundError
 
@@ -30,4 +32,6 @@ def build_default_adapter_registry(settings: Settings) -> AdapterRegistry:
     registry = AdapterRegistry()
     registry.register("youtube", "api", YouTubeApiAdapter(settings))
     registry.register("tiktok", "api", TikTokApiAdapter(settings))
+    registry.register("youtube", "playwright", YouTubeStudioPlaywrightAdapter(settings))
+    registry.register("tiktok", "playwright", TikTokStudioPlaywrightAdapter(settings))
     return registry
