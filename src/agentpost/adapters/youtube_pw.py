@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -44,10 +51,26 @@ YOUTUBE_SELECTORS: dict[str, str] = {
 _YT_ID_RE = re.compile(r"(?:youtu\.be/|watch\?v=|shorts/)([A-Za-z0-9_-]{4,})")
 
 
+@dataclass(frozen=True)
+class BrowserReadiness:
+    available: bool
+    channel: str | None
+    source: str
+    message: str
+
+
 def _import_sync_playwright() -> Any:
     from playwright.sync_api import sync_playwright
 
     return sync_playwright
+
+
+def is_playwright_sdk_installed() -> bool:
+    try:
+        _import_sync_playwright()
+        return True
+    except ImportError:
+        return False
 
 
 def get_sync_playwright() -> Any:
@@ -61,21 +84,153 @@ def get_sync_playwright() -> Any:
         ) from exc
 
 
+def _playwright_browsers_dir() -> Path:
+    custom = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
+    if custom and custom != "0":
+        return Path(custom).expanduser()
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "ms-playwright"
+    if os.name == "nt":
+        local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(local_app) / "ms-playwright"
+    return Path.home() / ".cache" / "ms-playwright"
+
+
+def _has_managed_chromium() -> bool:
+    root = _playwright_browsers_dir()
+    if not root.is_dir():
+        return False
+    return any(p.name.startswith("chromium") and p.is_dir() for p in root.iterdir())
+
+
+def _find_system_browser_channel() -> str | None:
+    if sys.platform == "darwin":
+        if Path("/Applications/Google Chrome.app").exists():
+            return "chrome"
+        if Path("/Applications/Microsoft Edge.app").exists():
+            return "msedge"
+        return None
+    if os.name == "nt":
+        program_files = [
+            os.environ.get("PROGRAMFILES", r"C:\Program Files"),
+            os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
+            os.environ.get("LOCALAPPDATA", ""),
+        ]
+        for base in program_files:
+            if not base:
+                continue
+            if (Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe").is_file():
+                return "chrome"
+        for base in program_files:
+            if not base:
+                continue
+            if (Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe").is_file():
+                return "msedge"
+        return None
+    for binary in ("google-chrome", "google-chrome-stable"):
+        if shutil.which(binary):
+            return "chrome"
+    for binary in ("microsoft-edge", "microsoft-edge-stable"):
+        if shutil.which(binary):
+            return "msedge"
+    return None
+
+
+def detect_playwright_browser_channel() -> BrowserReadiness:
+    """Detect managed Playwright Chromium or fall back to system Chrome / Edge."""
+    if _has_managed_chromium():
+        return BrowserReadiness(
+            available=True,
+            channel=None,
+            source="playwright_chromium",
+            message="Playwright Chromium is installed and ready.",
+        )
+    channel = _find_system_browser_channel()
+    if channel == "chrome":
+        return BrowserReadiness(
+            available=True,
+            channel="chrome",
+            source="system_chrome",
+            message="Using system Google Chrome for Playwright Studio automation.",
+        )
+    if channel == "msedge":
+        return BrowserReadiness(
+            available=True,
+            channel="msedge",
+            source="system_msedge",
+            message="Using system Microsoft Edge for Playwright Studio automation.",
+        )
+    return BrowserReadiness(
+        available=False,
+        channel=None,
+        source="missing",
+        message="No Chromium, Chrome, or Edge browser found. Click Download Chromium to install.",
+    )
+
+
+def _get_playwright_driver_cmd() -> tuple[list[str], dict[str, str]]:
+    """Return Playwright's internal Node driver command + env (works inside frozen bundles)."""
+    from playwright._impl._driver import compute_driver_executable, get_driver_env
+
+    computed = compute_driver_executable()
+    cmd = (
+        [str(part) for part in computed]
+        if isinstance(computed, (list, tuple))
+        else [str(computed)]
+    )
+    env = dict(os.environ)
+    env.update(get_driver_env())
+    return cmd, env
+
+
+def install_playwright_chromium(*, cancel_event: threading.Event | None = None) -> str:
+    """Install Playwright's Chromium browser via Playwright's internal Node driver."""
+    driver_cmd, env = _get_playwright_driver_cmd()
+    proc = subprocess.Popen(
+        [*driver_cmd, "install", "chromium"],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    while proc.poll() is None:
+        if cancel_event is not None and cancel_event.is_set():
+            proc.terminate()
+            return "Chromium installation canceled."
+        time.sleep(0.2)
+    _, stderr = proc.communicate()
+    if proc.returncode != 0:
+        detail = stderr.strip() or proc.returncode
+        raise RuntimeError(f"Playwright Chromium install failed: {detail}")
+    return "Playwright Chromium installed successfully."
+
+
+def launch_persistent_studio_context(
+    pw: Any,
+    profile_dir: Path,
+    *,
+    headless: bool,
+) -> Any:
+    """Launch a persistent Chromium context, reusing system Chrome/Edge when needed."""
+    readiness = detect_playwright_browser_channel()
+    kwargs: dict[str, Any] = {"headless": headless}
+    if readiness.channel:
+        kwargs["channel"] = readiness.channel
+    return pw.chromium.launch_persistent_context(str(profile_dir), **kwargs)
+
+
 def open_login_session(
     platform: str,
     profile_dir: Path,
     *,
     playwright_factory: Callable[[], Any] | None = None,
 ) -> None:
-    """Open a persistent Chromium browser window so the user can sign in once."""
+    """Open a persistent Chromium browser window (CLI mode: waits for Enter in terminal)."""
     profile_dir.mkdir(parents=True, exist_ok=True)
     factory = playwright_factory or get_sync_playwright()
     target_url = YOUTUBE_STUDIO_URL if platform == "youtube" else TIKTOK_STUDIO_URL
     with factory() as pw:
-        context = pw.chromium.launch_persistent_context(
-            str(profile_dir),
-            headless=False,
-        )
+        context = launch_persistent_studio_context(pw, profile_dir, headless=False)
         try:
             page = context.pages[0] if context.pages else context.new_page()
             page.goto(target_url, wait_until="domcontentloaded")
@@ -85,6 +240,35 @@ def open_login_session(
             )
         finally:
             context.close()
+
+
+def open_gui_login_session(
+    platform: str,
+    profile_dir: Path,
+    *,
+    cancel_event: threading.Event | None = None,
+    playwright_factory: Callable[[], Any] | None = None,
+) -> str:
+    """Open a visible browser for Desktop/Web UI login and wait until window close or cancel."""
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    factory = playwright_factory or get_sync_playwright()
+    target_url = YOUTUBE_STUDIO_URL if platform == "youtube" else TIKTOK_STUDIO_URL
+    with factory() as pw:
+        context = launch_persistent_studio_context(pw, profile_dir, headless=False)
+        try:
+            page = context.pages[0] if context.pages else context.new_page()
+            page.goto(target_url, wait_until="domcontentloaded")
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    return "Browser login canceled."
+                if not context.pages:
+                    break
+                if hasattr(page, "is_closed") and page.is_closed():
+                    break
+                time.sleep(0.25)
+        finally:
+            context.close()
+    return f"Saved browser profile for {platform}."
 
 
 class YouTubeStudioPlaywrightAdapter:
@@ -147,9 +331,8 @@ class YouTubeStudioPlaywrightAdapter:
         steps: list[str] = list(getattr(pub, "steps_completed", None) or [])
 
         with factory() as pw:
-            context = pw.chromium.launch_persistent_context(
-                str(profile_dir),
-                headless=self._settings.playwright_headless,
+            context = launch_persistent_studio_context(
+                pw, profile_dir, headless=self._settings.playwright_headless
             )
             try:
                 page = context.pages[0] if context.pages else context.new_page()

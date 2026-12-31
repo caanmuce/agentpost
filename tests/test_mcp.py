@@ -205,13 +205,23 @@ def test_configure_stdio_logging_routes_logs_and_warnings_to_stderr_never_stdout
 
     from agentpost.mcp_server import configure_stdio_logging
 
-    configure_stdio_logging()
-    logging.warning("mcp-audit-root-log")
-    logging.getLogger("sqlalchemy.engine").warning("mcp-audit-sql-log")
-    warnings.warn("mcp-audit-warning", UserWarning, stacklevel=1)
+    root = logging.getLogger()
+    orig_handlers = list(root.handlers)
+    orig_level = root.level
+    orig_showwarning = warnings.showwarning
+    try:
+        configure_stdio_logging()
+        logging.warning("mcp-audit-root-log")
+        logging.getLogger("sqlalchemy.engine").warning("mcp-audit-sql-log")
+        warnings.warn("mcp-audit-warning", UserWarning, stacklevel=1)
 
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert "mcp-audit-root-log" in captured.err
-    assert "mcp-audit-sql-log" in captured.err
-    assert "mcp-audit-warning" in captured.err
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "mcp-audit-root-log" in captured.err
+        assert "mcp-audit-sql-log" in captured.err
+        assert "mcp-audit-warning" in captured.err
+    finally:
+        root.handlers[:] = orig_handlers
+        root.setLevel(orig_level)
+        warnings.showwarning = orig_showwarning
+        logging.captureWarnings(False)

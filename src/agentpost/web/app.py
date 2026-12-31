@@ -3,37 +3,52 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
-from collections.abc import AsyncIterator
+import tempfile
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from agentpost.adapters.registry import build_default_adapter_registry
 from agentpost.config import Settings
 from agentpost.core.errors import AgentPostError, ConflictError, NotFoundError, ValidationError
+from agentpost.core.importers import ScheduleImporter, normalize_slug
 from agentpost.core.license import LicenseService
-from agentpost.core.publications import PublicationService, PublicationUpdate
+from agentpost.core.preferences import PreferencesService
+from agentpost.core.publications import PublicationCreate, PublicationService, PublicationUpdate
 from agentpost.core.quota import QuotaTracker, utc_day_key
 from agentpost.core.validation import validate_publication_metadata
 from agentpost.db.engine import create_db_engine, init_db, make_session_factory
 from agentpost.mcp_server import _serialize_channel, _serialize_publication, create_mcp_server
+from agentpost.resources import get_templates_dir
 from agentpost.sources.registry import build_default_resolver
 from agentpost.web.auth import (
     SESSION_COOKIE_NAME,
+    SHUTDOWN_TOKEN_HEADER,
+    LocalhostSecurityMiddleware,
     TokenAuthMiddleware,
+    is_loopback_host,
     make_session_cookie_value,
+    verify_shutdown_token,
 )
+from agentpost.web.jobs import AuthJobRegistry
 from agentpost.worker.runner import WorkerRunner
 
-TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
-
-def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
+def create_app(
+    settings: Settings,
+    *,
+    start_worker: bool = True,
+    desktop_mode: bool = False,
+    shutdown_token: str | None = None,
+    on_shutdown_request: Callable[[], None] | None = None,
+) -> FastAPI:
     """Create the FastAPI application with Web UI, REST API, and /mcp mount."""
     settings.ensure_dirs()
     engine = create_db_engine(settings.database_url)
@@ -43,6 +58,8 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     pub_service = PublicationService(session_factory)
     quota_tracker = QuotaTracker(session_factory)
     license_service = LicenseService(settings, session_factory)
+    prefs_service = PreferencesService(settings, session_factory)
+    importer = ScheduleImporter(pub_service)
     resolver = build_default_resolver(settings)
     adapters = build_default_adapter_registry(settings)
     worker = WorkerRunner(
@@ -52,6 +69,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         quota_tracker,
         stale_upload_timeout_seconds=settings.stale_upload_timeout_seconds,
     )
+    auth_jobs = AuthJobRegistry()
 
     mcp_server = create_mcp_server(settings)
     mcp_http_app = mcp_server.streamable_http_app(
@@ -89,16 +107,24 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
                         await worker_task
 
     app = FastAPI(title="AgentPost", version="0.1.0", lifespan=lifespan)
+    app.state.auth_jobs = auth_jobs
+    localhost_guard_enabled = (not settings.api_token) and (
+        desktop_mode or is_loopback_host(settings.host)
+    )
+    app.add_middleware(LocalhostSecurityMiddleware, enabled=localhost_guard_enabled)
     app.add_middleware(TokenAuthMiddleware, api_token=settings.api_token)
-    templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+    templates = Jinja2Templates(directory=str(get_templates_dir()))
 
     def _base_ctx(request: Request, active_nav: str) -> dict[str, Any]:
+        eff_prefs = prefs_service.get_effective()
         return {
             "request": request,
             "active_nav": active_nav,
-            "timezone": settings.timezone,
+            "timezone": eff_prefs.timezone,
+            "prefs": eff_prefs,
             "auth_enabled": bool(settings.api_token),
             "license_status": license_service.get_status(),
+            "desktop_mode": desktop_mode,
         }
 
     # --- Health & Auth ---
@@ -106,6 +132,17 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    if desktop_mode:
+
+        @app.post("/api/desktop/shutdown")
+        def desktop_shutdown(request: Request) -> JSONResponse:
+            provided = request.headers.get(SHUTDOWN_TOKEN_HEADER)
+            if not verify_shutdown_token(provided, shutdown_token):
+                raise HTTPException(status_code=401, detail="Invalid desktop shutdown token")
+            if on_shutdown_request is not None:
+                on_shutdown_request()
+            return JSONResponse({"status": "shutting_down"})
 
     @app.get("/login", response_class=HTMLResponse)
     def login_page(request: Request) -> HTMLResponse:
@@ -147,8 +184,11 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         request: Request,
         status: str | None = None,
         channel: str | None = None,
+        msg: str | None = None,
     ) -> HTMLResponse:
-        tz = ZoneInfo(settings.timezone)
+        ctx = _base_ctx(request, "calendar")
+        tz = ZoneInfo(ctx["timezone"])
+        all_pubs = pub_service.list_publications()
         pubs = pub_service.list_publications(
             status=status or None,
             channel_slug=channel or None,
@@ -165,16 +205,230 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
                 }
             )
         channels = pub_service.list_channels()
+        worker_stats = {
+            "queued": sum(1 for p in all_pubs if p.status == "scheduled"),
+            "attention": sum(
+                1 for p in all_pubs if p.status in {"failed", "needs_review", "paused_quota"}
+            ),
+            "published": sum(
+                1 for p in all_pubs if p.status in {"scheduled_remote", "published"}
+            ),
+        }
         return templates.TemplateResponse(
             request,
             "calendar.html",
             {
-                **_base_ctx(request, "calendar"),
+                **ctx,
                 "rows": rows,
                 "channels": channels,
                 "selected_status": status or "",
                 "selected_channel": channel or "",
+                "worker_stats": worker_stats,
+                "message": msg,
             },
+        )
+
+    @app.post("/worker/run-now")
+    def worker_run_now_form(dry_run: str = Form("0")):
+        is_dry = dry_run.strip().lower() in {"1", "true", "yes"}
+        summary = worker.run_once(dry_run=is_dry)
+        label = "Dry-Run" if is_dry else "Worker"
+        text = (
+            f"{label}: processed={summary.processed}, succeeded={summary.succeeded}, "
+            f"failed={summary.failed}, skipped_quota={summary.skipped_quota}, "
+            f"promoted={summary.promoted_published}"
+        )
+        return RedirectResponse(url=f"/?msg={quote_plus(text)}", status_code=303)
+
+    @app.post("/api/worker/run-now")
+    def api_worker_run_now(dry_run: bool = False) -> dict[str, int]:
+        summary = worker.run_once(dry_run=dry_run)
+        return {
+            "processed": summary.processed,
+            "succeeded": summary.succeeded,
+            "failed": summary.failed,
+            "skipped_quota": summary.skipped_quota,
+            "promoted_published": summary.promoted_published,
+            "recovered_stale_uploading": summary.recovered_stale_uploading,
+        }
+
+    @app.get("/publications/new", response_class=HTMLResponse)
+    def publication_new_form(request: Request) -> HTMLResponse:
+        ctx = _base_ctx(request, "new")
+        channels = pub_service.list_channels()
+        return templates.TemplateResponse(
+            request,
+            "publication_new.html",
+            {**ctx, "channels": channels, "error": None, "form": {}},
+        )
+
+    @app.post("/publications/new")
+    def publication_new_submit(
+        request: Request,
+        channel_slug: str = Form(...),
+        content_type: str = Form(...),
+        title: str = Form(...),
+        description: str = Form(""),
+        scheduled_local: str = Form(...),
+        tags: str = Form(""),
+        hashtags: str = Form(""),
+        video_source: str = Form(""),
+        thumbnail_source: str = Form(""),
+        subtitle_source: str = Form(""),
+        privacy: str = Form("public"),
+        language: str = Form("es"),
+        status: str = Form("scheduled"),
+        synthetic_content: str = Form(""),
+        made_for_kids: str = Form(""),
+        idempotency_key: str = Form(""),
+    ):
+        ctx = _base_ctx(request, "new")
+        tz_name = ctx["timezone"]
+        form_vals = {
+            "channel_slug": channel_slug,
+            "content_type": content_type,
+            "title": title,
+            "description": description,
+            "scheduled_local": scheduled_local,
+            "tags": tags,
+            "hashtags": hashtags,
+            "video_source": video_source,
+            "thumbnail_source": thumbnail_source,
+            "subtitle_source": subtitle_source,
+            "privacy": privacy,
+            "language": language,
+            "status": status,
+        }
+        try:
+            tz = ZoneInfo(tz_name)
+            sched_utc = datetime.fromisoformat(scheduled_local).replace(tzinfo=tz).astimezone(UTC)
+            tag_list = [t.strip() for t in tags.replace(";", ",").split(",") if t.strip()]
+            hash_list = [h.strip() for h in hashtags.replace(",", " ").split() if h.strip()]
+            sub_uri = subtitle_source.strip()
+            subtitles = (
+                [{"source": sub_uri, "language": language or "es", "name": "Subtitles"}]
+                if sub_uri
+                else []
+            )
+            key = idempotency_key.strip() or (
+                f"{sched_utc.date().isoformat()}:{channel_slug}:{content_type}:"
+                f"{normalize_slug(title)[:40]}"
+            )
+            pub = pub_service.schedule_publication(
+                PublicationCreate(
+                    idempotency_key=key,
+                    channel_slug=channel_slug,
+                    content_type=content_type,  # type: ignore[arg-type]
+                    scheduled_at=sched_utc,
+                    timezone=tz_name,
+                    title=title,
+                    description=description,
+                    tags=tag_list,
+                    hashtags=hash_list,
+                    video_source=video_source.strip(),
+                    thumbnail_source=thumbnail_source.strip() or None,
+                    subtitles=subtitles,
+                    privacy=privacy,  # type: ignore[arg-type]
+                    language=language or "es",
+                    synthetic_content=synthetic_content.lower() in {"1", "true", "on", "yes"},
+                    made_for_kids=made_for_kids.lower() in {"1", "true", "on", "yes"},
+                    status=status,  # type: ignore[arg-type]
+                )
+            )
+            return RedirectResponse(url=f"/publications/{pub.id}?msg=Created", status_code=303)
+        except (AgentPostError, ValueError) as exc:
+            return templates.TemplateResponse(
+                request,
+                "publication_new.html",
+                {
+                    **ctx,
+                    "channels": pub_service.list_channels(),
+                    "error": str(exc),
+                    "form": form_vals,
+                },
+                status_code=400,
+            )
+
+    @app.get("/import", response_class=HTMLResponse)
+    def import_page(request: Request) -> HTMLResponse:
+        ctx = _base_ctx(request, "import")
+        return templates.TemplateResponse(
+            request,
+            "import.html",
+            {
+                **ctx,
+                "channels": pub_service.list_channels(),
+                "report": None,
+                "mode_label": None,
+                "error": None,
+            },
+        )
+
+    @app.post("/import", response_class=HTMLResponse)
+    async def import_submit(
+        request: Request,
+        schedule_file: UploadFile = File(...),
+        fmt: str = Form("auto"),
+        mode: str = Form("dry_run"),
+        year: str = Form(""),
+        youtube_channel: str = Form(""),
+        tiktok_channel: str = Form(""),
+        assets_dir: str = Form(""),
+    ) -> HTMLResponse:
+        ctx = _base_ctx(request, "import")
+        is_dry = mode != "commit"
+        raw_bytes = await schedule_file.read()
+        if len(raw_bytes) > 5 * 1024 * 1024:
+            return templates.TemplateResponse(
+                request,
+                "import.html",
+                {
+                    **ctx,
+                    "channels": pub_service.list_channels(),
+                    "report": None,
+                    "mode_label": None,
+                    "error": "Schedule file exceeds 5 MB limit.",
+                },
+                status_code=400,
+            )
+
+        suffix = Path(schedule_file.filename or "schedule.json").suffix.lower() or ".json"
+        opts: dict[str, Any] = {"timezone": ctx["timezone"]}
+        if year.strip():
+            opts["year"] = int(year.strip())
+        if youtube_channel.strip():
+            opts["youtube_channel"] = youtube_channel.strip()
+        if tiktok_channel.strip():
+            opts["tiktok_channel"] = tiktok_channel.strip()
+        if assets_dir.strip():
+            opts["assets_dir"] = assets_dir.strip()
+
+        report = None
+        error_msg = None
+        with tempfile.TemporaryDirectory(prefix="agentpost_import_") as tmp_dir:
+            tmp_path = Path(tmp_dir) / f"upload{suffix}"
+            tmp_path.write_bytes(raw_bytes)
+            try:
+                report = importer.import_file(
+                    tmp_path,
+                    fmt=fmt,  # type: ignore[arg-type]
+                    dry_run=is_dry,
+                    **opts,
+                )
+            except (AgentPostError, ValueError) as exc:
+                error_msg = str(exc)
+
+        return templates.TemplateResponse(
+            request,
+            "import.html",
+            {
+                **ctx,
+                "channels": pub_service.list_channels(),
+                "report": report,
+                "mode_label": "Dry-Run Preview" if is_dry else "Committed",
+                "error": error_msg,
+            },
+            status_code=400 if error_msg else 200,
         )
 
     @app.get("/publications/{pub_id}", response_class=HTMLResponse)
@@ -257,23 +511,399 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         except AgentPostError as exc:
             return RedirectResponse(url=f"/publications/{pub_id}?msg={exc}", status_code=303)
 
+    def _is_channel_connected(ch: Any) -> bool:
+        if ch.adapter_mode == "playwright":
+            prof = settings.profiles_dir / ch.slug
+            return prof.is_dir() and any(prof.iterdir())
+        cred_ref = (ch.credentials_ref or "").strip()
+        return bool(cred_ref and (settings.credentials_dir / cred_ref).is_file())
+
+    def _is_drive_connected() -> bool:
+        return (
+            (settings.credentials_dir / "gdrive_token.json").is_file()
+            or (settings.credentials_dir / "gdrive_service_account.json").is_file()
+            or bool(
+                settings.gdrive_credentials_file and settings.gdrive_credentials_file.is_file()
+            )
+        )
+
+    def _build_mcp_context(request: Request) -> dict[str, Any]:
+        import os
+
+        active_port = request.url.port or settings.port
+        sidecar_path = os.environ.get("AGENTPOST_SIDECAR_PATH", "").strip()
+        is_ephemeral = sidecar_path.startswith(("/tmp/.mount_", "/Volumes/"))
+        mcp_http_url = f"http://127.0.0.1:{active_port}/mcp"
+        mcp_command = (
+            sidecar_path
+            if (desktop_mode and sidecar_path and not is_ephemeral)
+            else "agentpost"
+        )
+        return {
+            "active_port": active_port,
+            "non_default_port": active_port != 8765,
+            "mcp_http_url": mcp_http_url,
+            "mcp_command": mcp_command,
+            "is_ephemeral_mount": is_ephemeral,
+        }
+
     @app.get("/channels", response_class=HTMLResponse)
-    def channels_view(request: Request, msg: str | None = None) -> HTMLResponse:
+    def channels_view(
+        request: Request,
+        msg: str | None = None,
+        job_id: str | None = None,
+    ) -> HTMLResponse:
+        from agentpost.adapters.youtube_pw import (
+            detect_playwright_browser_channel,
+            is_playwright_sdk_installed,
+        )
+        from agentpost.web.auth import is_local_gui_allowed
+
+        ctx = _base_ctx(request, "channels")
         day = utc_day_key()
         channels = pub_service.list_channels()
-        items = [_serialize_channel(ch, quota_tracker, day) for ch in channels]
+        items = []
+        for ch in channels:
+            serialized = _serialize_channel(ch, quota_tracker, day)
+            serialized["connected"] = _is_channel_connected(ch)
+            serialized["publish_mode"] = (ch.config or {}).get("publish_mode", "inbox")
+            items.append(serialized)
+
+        local_gui = is_local_gui_allowed(settings, desktop_mode=desktop_mode)
+        active_job = auth_jobs.get(job_id) if job_id else None
         return templates.TemplateResponse(
             request,
             "channels.html",
             {
-                **_base_ctx(request, "channels"),
+                **ctx,
                 "channels": items,
                 "day_utc": day,
                 "message": msg,
                 "host": settings.host,
                 "port": settings.port,
+                "local_gui_allowed": local_gui,
+                "drive_connected": _is_drive_connected(),
+                "browser_readiness": detect_playwright_browser_channel(),
+                "playwright_sdk_installed": is_playwright_sdk_installed(),
+                "active_job": active_job,
+                "mcp_ctx": _build_mcp_context(request),
             },
         )
+
+    @app.post("/channels/add")
+    def channels_add_submit(
+        slug: str = Form(""),
+        platform: str = Form(...),
+        adapter_mode: str = Form("playwright"),
+        display_name: str = Form(...),
+        publish_mode: str = Form("inbox"),
+        daily_quota_limit: str = Form(""),
+    ):
+        clean_slug = normalize_slug(slug.strip() or display_name.strip())
+        cred_ref = f"{clean_slug}.json" if adapter_mode == "api" else clean_slug
+        quota_val = int(daily_quota_limit.strip()) if daily_quota_limit.strip() else None
+        cfg = (
+            {"publish_mode": publish_mode}
+            if platform == "tiktok" and adapter_mode == "api"
+            else {}
+        )
+        try:
+            pub_service.create_channel(
+                slug=clean_slug,
+                platform=platform,  # type: ignore[arg-type]
+                adapter_mode=adapter_mode,  # type: ignore[arg-type]
+                display_name=display_name.strip(),
+                credentials_ref=cred_ref,
+                daily_quota_limit=quota_val,
+                config=cfg,
+            )
+            return RedirectResponse(
+                url=f"/channels?msg={quote_plus(f'Channel {clean_slug} added.')}",
+                status_code=303,
+            )
+        except (AgentPostError, ValueError) as exc:
+            return RedirectResponse(
+                url=f"/channels?msg={quote_plus(str(exc))}",
+                status_code=303,
+            )
+
+    @app.post("/channels/{slug}/delete")
+    def channels_delete_submit(slug: str):
+        try:
+            pub_service.delete_channel(
+                slug,
+                credentials_dir=settings.credentials_dir,
+                profiles_dir=settings.profiles_dir,
+            )
+            return RedirectResponse(
+                url=f"/channels?msg={quote_plus(f'Channel {slug} deleted.')}",
+                status_code=303,
+            )
+        except AgentPostError as exc:
+            return RedirectResponse(
+                url=f"/channels?msg={quote_plus(str(exc))}",
+                status_code=303,
+            )
+
+    @app.post("/channels/{slug}/auth/playwright")
+    def channel_auth_playwright(slug: str):
+        from agentpost.adapters.youtube_pw import open_gui_login_session
+        from agentpost.web.auth import is_local_gui_allowed
+
+        if not is_local_gui_allowed(settings, desktop_mode=desktop_mode):
+            raise HTTPException(
+                status_code=400,
+                detail="Interactive browser login is only available in local/desktop mode.",
+            )
+        try:
+            ch = pub_service.get_channel_by_slug(slug)
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+        profile_dir = settings.profiles_dir / ch.slug
+        job = auth_jobs.start(
+            f"playwright_login:{ch.slug}",
+            lambda cancel_ev: open_gui_login_session(
+                ch.platform, profile_dir, cancel_event=cancel_ev
+            ),
+        )
+        return RedirectResponse(url=f"/channels?job_id={job.id}", status_code=303)
+
+    @app.post("/channels/{slug}/auth/youtube")
+    async def channel_auth_youtube_oauth(
+        slug: str,
+        client_secrets_file: UploadFile = File(...),
+    ):
+        from agentpost.adapters.youtube_api import YOUTUBE_UPLOAD_SCOPES
+        from agentpost.web.auth import is_local_gui_allowed
+        from agentpost.web.oauth_local import (
+            parse_uploaded_json,
+            run_cancelable_local_google_oauth,
+            validate_client_secrets_json,
+        )
+
+        if not is_local_gui_allowed(settings, desktop_mode=desktop_mode):
+            raise HTTPException(
+                status_code=400,
+                detail="Local Google OAuth is only available in local/desktop mode; "
+                "upload a pre-authorized token.json instead.",
+            )
+        try:
+            ch = pub_service.get_channel_by_slug(slug)
+            raw = await client_secrets_file.read()
+            cfg = parse_uploaded_json(raw, label="client_secret.json")
+            validate_client_secrets_json(cfg)
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        dest = settings.credentials_dir / (ch.credentials_ref or f"{ch.slug}.json")
+        job = auth_jobs.start(
+            f"youtube_oauth:{ch.slug}",
+            lambda cancel_ev: run_cancelable_local_google_oauth(
+                cfg, YOUTUBE_UPLOAD_SCOPES, dest, cancel_event=cancel_ev
+            ),
+        )
+        return RedirectResponse(url=f"/channels?job_id={job.id}", status_code=303)
+
+    @app.post("/channels/{slug}/auth/youtube-token")
+    async def channel_auth_youtube_token(
+        slug: str,
+        token_file: UploadFile = File(...),
+    ):
+        import json
+
+        from agentpost.config import set_secure_file_permissions
+        from agentpost.web.oauth_local import parse_uploaded_json, validate_oauth_token_json
+
+        try:
+            ch = pub_service.get_channel_by_slug(slug)
+            raw = await token_file.read()
+            parsed = parse_uploaded_json(raw, label="token.json")
+            validate_oauth_token_json(parsed)
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        dest = settings.credentials_dir / (ch.credentials_ref or f"{ch.slug}.json")
+        dest.write_text(json.dumps(parsed), encoding="utf-8")
+        set_secure_file_permissions(dest)
+        return RedirectResponse(
+            url=f"/channels?msg={quote_plus(f'Saved YouTube token for {ch.slug}.')}",
+            status_code=303,
+        )
+
+    @app.post("/channels/{slug}/auth/tiktok")
+    def channel_auth_tiktok(slug: str, access_token: str = Form(...)):
+        import json
+
+        from agentpost.config import set_secure_file_permissions
+
+        try:
+            ch = pub_service.get_channel_by_slug(slug)
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+        token = access_token.strip()
+        if not token:
+            raise HTTPException(status_code=400, detail="TikTok access token must not be empty.")
+        dest = settings.credentials_dir / (ch.credentials_ref or f"{ch.slug}.json")
+        dest.write_text(json.dumps({"access_token": token}), encoding="utf-8")
+        set_secure_file_permissions(dest)
+        return RedirectResponse(
+            url=f"/channels?msg={quote_plus(f'Saved TikTok credentials for {ch.slug}.')}",
+            status_code=303,
+        )
+
+    @app.post("/auth/drive")
+    async def auth_drive_upload(credentials_file: UploadFile = File(...)):
+        import json
+
+        from agentpost.config import set_secure_file_permissions
+        from agentpost.sources.gdrive import DRIVE_READONLY_SCOPES
+        from agentpost.web.auth import is_local_gui_allowed
+        from agentpost.web.oauth_local import (
+            parse_uploaded_json,
+            run_cancelable_local_google_oauth,
+            validate_client_secrets_json,
+            validate_oauth_token_json,
+            validate_service_account_json,
+        )
+
+        raw = await credentials_file.read()
+        try:
+            data = parse_uploaded_json(raw, label="Google Drive credentials")
+        except ValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        if data.get("type") == "service_account":
+            try:
+                client_email = validate_service_account_json(data)
+            except ValidationError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            dest = settings.credentials_dir / "gdrive_service_account.json"
+            dest.write_text(json.dumps(data), encoding="utf-8")
+            set_secure_file_permissions(dest)
+            reminder = (
+                f"Google Drive Service Account saved. Remember to share your Drive folder with "
+                f"{client_email}."
+            )
+            return RedirectResponse(url=f"/channels?msg={quote_plus(reminder)}", status_code=303)
+
+        if data.get("token") or data.get("refresh_token"):
+            try:
+                validate_oauth_token_json(data)
+            except ValidationError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            dest = settings.credentials_dir / "gdrive_token.json"
+            dest.write_text(json.dumps(data), encoding="utf-8")
+            set_secure_file_permissions(dest)
+            return RedirectResponse(
+                url=f"/channels?msg={quote_plus('Google Drive OAuth token saved.')}",
+                status_code=303,
+            )
+
+        if not is_local_gui_allowed(settings, desktop_mode=desktop_mode):
+            raise HTTPException(
+                status_code=400,
+                detail="Local Google Drive OAuth requires desktop/local mode. "
+                "Upload a Service Account JSON or pre-authorized gdrive_token.json instead.",
+            )
+        try:
+            validate_client_secrets_json(data)
+        except ValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        dest = settings.credentials_dir / "gdrive_token.json"
+        job = auth_jobs.start(
+            "drive_oauth",
+            lambda cancel_ev: run_cancelable_local_google_oauth(
+                data, DRIVE_READONLY_SCOPES, dest, cancel_event=cancel_ev
+            ),
+        )
+        return RedirectResponse(url=f"/channels?job_id={job.id}", status_code=303)
+
+    @app.post("/setup/playwright-install")
+    def setup_playwright_install():
+        from agentpost.adapters.youtube_pw import install_playwright_chromium
+        from agentpost.web.auth import is_local_gui_allowed
+
+        if not is_local_gui_allowed(settings, desktop_mode=desktop_mode):
+            raise HTTPException(
+                status_code=400,
+                detail="Playwright browser installation is only available in local/desktop mode.",
+            )
+        job = auth_jobs.start(
+            "playwright_install",
+            lambda cancel_ev: install_playwright_chromium(cancel_event=cancel_ev),
+            timeout_seconds=600.0,
+        )
+        return RedirectResponse(url=f"/channels?job_id={job.id}", status_code=303)
+
+    @app.get("/jobs/{job_id}")
+    def get_job_status(request: Request, job_id: str):
+        job = auth_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        accept = (request.headers.get("accept") or "").lower()
+        if "application/json" in accept and "text/html" not in accept:
+            return JSONResponse(
+                {
+                    "id": job.id,
+                    "kind": job.kind,
+                    "status": job.status,
+                    "message": job.message,
+                }
+            )
+        poll_attr = (
+            f'hx-get="/jobs/{job.id}" hx-trigger="every 2s" hx-swap="outerHTML"'
+            if job.status == "running"
+            else ""
+        )
+        cancel_btn = (
+            f'<form method="post" action="/jobs/{job.id}/cancel" style="margin:0;display:inline;">'
+            '<button type="submit" class="btn-danger" style="padding:0.25rem 0.6rem;">'
+            "Cancel</button></form>"
+            if job.status == "running"
+            else '<a href="/channels" class="btn btn-secondary" '
+            'style="padding:0.25rem 0.6rem;">Refresh</a>'
+        )
+        from markupsafe import escape
+
+        html = (
+            f'<div class="alert" {poll_attr} style="display:flex;justify-content:space-between;'
+            f'align-items:center;gap:0.75rem;">'
+            f"<span><strong>{escape(job.kind)}</strong> ({escape(job.status)}): "
+            f"{escape(job.message)}</span>{cancel_btn}</div>"
+        )
+        return HTMLResponse(html)
+
+    @app.post("/jobs/{job_id}/cancel")
+    def cancel_job_action(job_id: str):
+        auth_jobs.cancel(job_id)
+        return RedirectResponse(url=f"/channels?job_id={job_id}", status_code=303)
+
+    @app.post("/settings/preferences")
+    def save_preferences(
+        timezone: str = Form(...),
+        playwright_headless: str = Form(""),
+    ):
+        try:
+            prefs_service.update(
+                timezone=timezone,
+                playwright_headless=playwright_headless.lower() in {"1", "true", "on", "yes"},
+            )
+            return RedirectResponse(
+                url=f"/channels?msg={quote_plus('Workspace preferences saved.')}",
+                status_code=303,
+            )
+        except ValidationError as exc:
+            return RedirectResponse(
+                url=f"/channels?msg={quote_plus(str(exc))}",
+                status_code=303,
+            )
 
     @app.post("/settings/license")
     def save_license_key(license_key: str = Form("")):

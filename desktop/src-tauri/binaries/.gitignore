@@ -1,0 +1,3 @@
+# Built PyInstaller sidecar executables are generated during build/CI and never committed.
+*
+!.gitignore

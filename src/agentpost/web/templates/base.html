@@ -164,6 +164,8 @@
     </a>
     <nav>
       <a href="/" class="{% if active_nav == 'calendar' %}active{% endif %}">Calendar &amp; Queue</a>
+      <a href="/publications/new" class="{% if active_nav == 'new' %}active{% endif %}">+ New Publication</a>
+      <a href="/import" class="{% if active_nav == 'import' %}active{% endif %}">Import Schedule</a>
       <a href="/channels" class="{% if active_nav == 'channels' %}active{% endif %}">Channels &amp; MCP</a>
       {% if auth_enabled and active_nav != 'login' %}
         <form method="post" action="/logout" style="margin:0;">
@@ -185,5 +187,38 @@
       <span>Thank you for supporting AgentPost!</span>
     {% endif %}
   </footer>
+
+  <script>
+    (function () {
+      function hasTauriDialog() {
+        return Boolean(window.__TAURI__ && window.__TAURI__.dialog && window.__TAURI__.dialog.open);
+      }
+      if (hasTauriDialog()) {
+        document.querySelectorAll('.desktop-browse-btn').forEach(function (btn) {
+          btn.style.display = 'inline-flex';
+        });
+      }
+      window.agentpostPickPath = async function (inputId, directory, extensions) {
+        if (!hasTauriDialog()) return;
+        const opts = { multiple: false, directory: Boolean(directory) };
+        if (!directory && Array.isArray(extensions) && extensions.length > 0) {
+          opts.filters = [{ name: 'Media', extensions: extensions }];
+        }
+        const selected = await window.__TAURI__.dialog.open(opts);
+        if (typeof selected === 'string' && selected.length > 0) {
+          const el = document.getElementById(inputId);
+          if (el) el.value = selected;
+        }
+      };
+      window.agentpostCopyText = function (btn, text) {
+        if (!navigator.clipboard) return;
+        navigator.clipboard.writeText(text).then(function () {
+          const orig = btn.textContent;
+          btn.textContent = 'Copied!';
+          setTimeout(function () { btn.textContent = orig; }, 1500);
+        });
+      };
+    })();
+  </script>
 </body>
 </html>

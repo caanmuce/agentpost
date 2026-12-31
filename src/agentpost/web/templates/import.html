@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Import Schedule · AgentPost{% endblock %}
+{% block content %}
+<div style="margin-bottom:1rem;">
+  <a href="/">&larr; Back to Calendar</a>
+</div>
+
+<h1>Import Schedule</h1>
+<p class="muted">Bulk-import a <strong>JSON</strong>, <strong>CSV</strong>, or <strong>Metricool-style Markdown</strong> content calendar. Always preview with Dry-Run first.</p>
+
+{% if error %}
+  <div class="alert" style="border-color:rgba(239,68,68,0.5); color:#fca5a5;">{{ error }}</div>
+{% endif %}
+
+{% if report %}
+<div class="card">
+  <h2 style="margin-bottom:0.5rem;">Import Result · {{ mode_label }}</h2>
+  <p>
+    Created: <strong>{{ report.created }}</strong> ·
+    Updated: <strong>{{ report.updated }}</strong> ·
+    Drafts: <strong>{{ report.drafts }}</strong> ·
+    Skipped: <strong>{{ report.skipped }}</strong> ·
+    Errors: <strong>{{ report.errors|length }}</strong>
+  </p>
+  {% if report.warnings %}
+    <h3>Warnings</h3>
+    <ul>
+      {% for w in report.warnings %}
+        <li style="color:var(--amber);">{{ w }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if report.errors %}
+    <h3>Errors</h3>
+    <ul>
+      {% for e in report.errors %}
+        <li style="color:#fca5a5;">{{ e }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if mode_label == 'Committed' and not report.errors %}
+    <a class="btn" href="/">View Imported Calendar &rarr;</a>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <form method="post" action="/import" enctype="multipart/form-data" style="display:grid; gap:0.9rem;">
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:0.85rem;">
+      <div>
+        <label class="muted">Schedule File (.json, .csv, .md)</label>
+        <input type="file" name="schedule_file" accept=".json,.csv,.md,.markdown" required />
+      </div>
+      <div>
+        <label class="muted">Format</label>
+        <select name="fmt">
+          <option value="auto">Auto-detect</option>
+          <option value="json">JSON</option>
+          <option value="csv">CSV</option>
+          <option value="markdown">Metricool Markdown</option>
+        </select>
+      </div>
+      <div>
+        <label class="muted">Year (for Markdown schedules)</label>
+        <input type="number" name="year" placeholder="2027" />
+      </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:0.85rem;">
+      <div>
+        <label class="muted">YouTube Channel (Markdown)</label>
+        <select name="youtube_channel">
+          <option value="">(None / specified in file)</option>
+          {% for ch in channels if ch.platform == 'youtube' %}
+            <option value="{{ ch.slug }}">{{ ch.display_name }} ({{ ch.slug }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="muted">TikTok Channel (Markdown)</label>
+        <select name="tiktok_channel">
+          <option value="">(None / specified in file)</option>
+          {% for ch in channels if ch.platform == 'tiktok' %}
+            <option value="{{ ch.slug }}">{{ ch.display_name }} ({{ ch.slug }})</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div>
+      <label class="muted">Local Assets Folder (optional, for Markdown slug matching)</label>
+      <div style="display:flex; gap:0.5rem;">
+        <input id="assets_dir_input" type="text" name="assets_dir" placeholder="/path/to/videos_folder" />
+        <button type="button" class="btn-secondary desktop-browse-btn" style="display:none; white-space:nowrap;" onclick="agentpostPickPath('assets_dir_input', true, [])">Browse Folder…</button>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:0.65rem; flex-wrap:wrap;">
+      <button type="submit" name="mode" value="dry_run" class="btn-secondary">Preview (Dry-Run)</button>
+      <button type="submit" name="mode" value="commit">Commit Import</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

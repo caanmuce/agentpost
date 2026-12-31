@@ -1,11 +1,26 @@
 {% extends "base.html" %}
 {% block title %}Channels & MCP · AgentPost{% endblock %}
 {% block content %}
-<h1>Channels &amp; Daily Quota</h1>
-<p class="muted">Quota ledger for UTC day <code>{{ day_utc }}</code>. Credentials are stored locally and never exposed.</p>
+<h1>Channels, Connections &amp; MCP</h1>
+<p class="muted">Quota ledger for UTC day <code>{{ day_utc }}</code>. Credentials stay on disk and are never returned in responses.</p>
 
 {% if message %}
   <div class="alert">{{ message }}</div>
+{% endif %}
+
+{% if active_job %}
+  <div class="alert"
+       {% if active_job.status == 'running' %}hx-get="/jobs/{{ active_job.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}
+       style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem;">
+    <span><strong>{{ active_job.kind }}</strong> ({{ active_job.status }}): {{ active_job.message }}</span>
+    {% if active_job.status == 'running' %}
+      <form method="post" action="/jobs/{{ active_job.id }}/cancel" style="margin:0;">
+        <button type="submit" class="btn-danger" style="padding:0.25rem 0.6rem;">Cancel</button>
+      </form>
+    {% else %}
+      <a href="/channels" class="btn btn-secondary" style="padding:0.25rem 0.6rem;">Dismiss</a>
+    {% endif %}
+  </div>
 {% endif %}
 
 <div class="card" style="padding:0; overflow-x:auto;">
@@ -16,7 +31,9 @@
         <th>Platform</th>
         <th>Adapter</th>
         <th>Display Name</th>
+        <th>Connection</th>
         <th>Quota Used / Limit</th>
+        <th>Actions</th>
       </tr>
     </thead>
     <tbody>
@@ -27,17 +44,58 @@
         <td><code>{{ ch.adapter_mode }}</code></td>
         <td>{{ ch.display_name }}</td>
         <td>
+          {% if ch.connected %}
+            <span class="pill pill-published">Connected</span>
+          {% else %}
+            <span class="pill pill-draft">Not Connected</span>
+          {% endif %}
+        </td>
+        <td>
           {% if ch.daily_quota_limit %}
             {{ ch.quota_used_today }} / {{ ch.daily_quota_limit }} units
           {% else %}
             Unlimited
           {% endif %}
         </td>
+        <td>
+          <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
+            {% if ch.adapter_mode == 'playwright' %}
+              {% if local_gui_allowed %}
+                <form method="post" action="/channels/{{ ch.slug }}/auth/playwright" style="margin:0;">
+                  <button type="submit" class="btn-secondary" style="padding:0.3rem 0.65rem;">Sign In in Browser</button>
+                </form>
+              {% else %}
+                <span class="muted">Local/Desktop only</span>
+              {% endif %}
+            {% elif ch.platform == 'youtube' %}
+              {% if local_gui_allowed %}
+                <form method="post" action="/channels/{{ ch.slug }}/auth/youtube" enctype="multipart/form-data" style="display:flex; gap:0.35rem; align-items:center; margin:0;">
+                  <input type="file" name="client_secrets_file" accept=".json" required style="width:155px; padding:0.25rem;" />
+                  <button type="submit" class="btn-secondary" style="padding:0.3rem 0.6rem;">Google OAuth</button>
+                </form>
+              {% else %}
+                <form method="post" action="/channels/{{ ch.slug }}/auth/youtube-token" enctype="multipart/form-data" style="display:flex; gap:0.35rem; align-items:center; margin:0;">
+                  <input type="file" name="token_file" accept=".json" required style="width:155px; padding:0.25rem;" />
+                  <button type="submit" class="btn-secondary" style="padding:0.3rem 0.6rem;">Upload token.json</button>
+                </form>
+              {% endif %}
+            {% elif ch.platform == 'tiktok' %}
+              <form method="post" action="/channels/{{ ch.slug }}/auth/tiktok" style="display:flex; gap:0.35rem; align-items:center; margin:0;">
+                <input type="password" name="access_token" placeholder="TikTok access token" required style="width:165px; padding:0.3rem;" />
+                <button type="submit" class="btn-secondary" style="padding:0.3rem 0.6rem;">Save Token</button>
+              </form>
+            {% endif %}
+
+            <form method="post" action="/channels/{{ ch.slug }}/delete" style="margin:0;" onsubmit="return confirm('Delete channel {{ ch.slug }}?');">
+              <button type="submit" class="btn-danger" style="padding:0.3rem 0.6rem;">Delete</button>
+            </form>
+          </div>
+        </td>
       </tr>
       {% else %}
       <tr>
-        <td colspan="5" class="muted" style="text-align:center; padding:1.5rem;">
-          No channels registered. Run <code>agentpost channel add ...</code> in your terminal.
+        <td colspan="7" class="muted" style="text-align:center; padding:1.5rem;">
+          No channels registered yet. Add your first YouTube or TikTok channel below.
         </td>
       </tr>
       {% endfor %}
@@ -46,26 +104,150 @@
 </div>
 
 <div class="card">
-  <h2>MCP Configuration Snippets</h2>
-  <p class="muted">Connect your coding agent to AgentPost via stdio (local) or Streamable HTTP (<code>http://{{ host }}:{{ port }}/mcp</code>).</p>
+  <h2>Add Channel</h2>
+  <form method="post" action="/channels/add" style="display:grid; gap:0.85rem;">
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:0.75rem;">
+      <div>
+        <label class="muted">Display Name</label>
+        <input type="text" name="display_name" placeholder="My YouTube Channel" required />
+      </div>
+      <div>
+        <label class="muted">Slug (optional)</label>
+        <input type="text" name="slug" placeholder="auto-generated-if-empty" />
+      </div>
+      <div>
+        <label class="muted">Platform</label>
+        <select name="platform">
+          <option value="youtube">YouTube</option>
+          <option value="tiktok">TikTok</option>
+        </select>
+      </div>
+      <div>
+        <label class="muted">Adapter Mode</label>
+        <select name="adapter_mode">
+          <option value="playwright">Playwright (Day-1, no API audit)</option>
+          <option value="api">Official API (headless / Docker)</option>
+        </select>
+      </div>
+      <div>
+        <label class="muted">TikTok API Mode</label>
+        <select name="publish_mode">
+          <option value="inbox">Inbox (draft)</option>
+          <option value="direct">Direct (audited app)</option>
+        </select>
+      </div>
+      <div>
+        <label class="muted">Daily Quota Limit (optional)</label>
+        <input type="number" name="daily_quota_limit" placeholder="10000" />
+      </div>
+    </div>
+    <div>
+      <button type="submit">Add Channel</button>
+    </div>
+  </form>
+</div>
 
-  <h3>Antigravity</h3>
-  <pre>{
+<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:1.25rem;">
+  <div class="card">
+    <h2>Google Drive Source</h2>
+    <p class="muted">
+      Status:
+      {% if drive_connected %}
+        <span class="pill pill-published">Connected</span>
+      {% else %}
+        <span class="pill pill-draft">Not Connected</span>
+      {% endif %}
+    </p>
+    <p class="muted">
+      Upload a Google <strong>Service Account JSON</strong> (remember to share your Drive folder with its <code>client_email</code>) or an OAuth token/client secret JSON.
+    </p>
+    <form method="post" action="/auth/drive" enctype="multipart/form-data" style="display:grid; gap:0.65rem;">
+      <input type="file" name="credentials_file" accept=".json" required />
+      <div>
+        <button type="submit" class="btn-secondary">Connect Google Drive</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Browser Engine (Playwright)</h2>
+    <p class="muted">
+      {% if browser_readiness.available %}
+        <span class="pill pill-published">Ready</span>
+      {% else %}
+        <span class="pill pill-draft">Not Found</span>
+      {% endif %}
+      {{ browser_readiness.message }}
+    </p>
+    {% if local_gui_allowed and playwright_sdk_installed and not browser_readiness.available %}
+      <form method="post" action="/setup/playwright-install" style="margin:0;">
+        <button type="submit">Download Chromium</button>
+      </form>
+    {% elif not local_gui_allowed %}
+      <p class="muted">Playwright browser automation runs in desktop/local mode. Docker uses Official API adapters.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Workspace Preferences</h2>
+  <p class="muted">
+    Active timezone: <strong>{{ timezone }}</strong> (source: <code>{{ prefs.timezone_source }}</code>).
+    Precedence: <code>AGENTPOST_TIMEZONE</code> &gt; SQLite setting &gt; OS timezone &gt; <code>UTC</code>.
+  </p>
+  <form method="post" action="/settings/preferences" style="display:flex; gap:0.85rem; flex-wrap:wrap; align-items:end;">
+    <div style="min-width:240px;">
+      <label class="muted">IANA Timezone</label>
+      <input type="text" name="timezone" value="{{ timezone }}" required placeholder="e.g. America/Bogota, Europe/Madrid, UTC" />
+    </div>
+    <label style="display:inline-flex; gap:0.4rem; align-items:center; width:auto; padding-bottom:0.55rem;">
+      <input type="checkbox" name="playwright_headless" value="1" {% if prefs.playwright_headless %}checked{% endif %} style="width:auto;" />
+      <span>Run Playwright headless</span>
+    </label>
+    <button type="submit" class="btn-secondary">Save Preferences</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>MCP Configuration Snippets</h2>
+  {% if mcp_ctx.non_default_port %}
+    <div class="alert">
+      Port 8765 was busy; AgentPost is listening on fallback port <strong>{{ mcp_ctx.active_port }}</strong> (<code>{{ mcp_ctx.mcp_http_url }}</code>).
+    </div>
+  {% endif %}
+  {% if mcp_ctx.is_ephemeral_mount %}
+    <div class="alert">
+      Detected ephemeral AppImage / DMG mount. Use Streamable HTTP (<code>{{ mcp_ctx.mcp_http_url }}</code>) below, or install the fixed package (<code>.deb</code> / copy <code>.app</code> to <code>/Applications</code>) for persistent stdio paths.
+    </div>
+    <h3>Streamable HTTP (Antigravity / Claude Code / Codex)</h3>
+    <pre>{
   "mcpServers": {
     "agentpost": {
-      "command": "agentpost",
+      "url": "{{ mcp_ctx.mcp_http_url }}"
+    }
+  }
+}</pre>
+  {% else %}
+    <p class="muted">Connect your coding agent via stdio (local) or Streamable HTTP (<code>{{ mcp_ctx.mcp_http_url }}</code>).</p>
+
+    <h3>Antigravity</h3>
+    <pre>{
+  "mcpServers": {
+    "agentpost": {
+      "command": "{{ mcp_ctx.mcp_command }}",
       "args": ["mcp"]
     }
   }
 }</pre>
 
-  <h3>Claude Code</h3>
-  <pre>claude mcp add agentpost -- agentpost mcp</pre>
+    <h3>Claude Code</h3>
+    <pre>claude mcp add agentpost -- {{ mcp_ctx.mcp_command }} mcp</pre>
 
-  <h3>OpenAI Codex</h3>
-  <pre>[mcp_servers.agentpost]
-command = "agentpost"
+    <h3>OpenAI Codex</h3>
+    <pre>[mcp_servers.agentpost]
+command = "{{ mcp_ctx.mcp_command }}"
 args = ["mcp"]</pre>
+  {% endif %}
 </div>
 
 <div class="card" id="supporter">

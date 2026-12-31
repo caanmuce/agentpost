@@ -179,3 +179,69 @@ def test_default_registry_includes_playwright_adapters(tmp_path):
     reg = build_default_adapter_registry(Settings(data_dir=tmp_path))
     assert reg.get("youtube", "playwright").name == "youtube_studio_pw"
     assert reg.get("tiktok", "playwright").name == "tiktok_studio_pw"
+
+
+def test_detect_playwright_browser_falls_back_to_system_chrome_or_edge(monkeypatch):
+    from agentpost.adapters.youtube_pw import detect_playwright_browser_channel
+
+    monkeypatch.setattr("agentpost.adapters.youtube_pw._has_managed_chromium", lambda: False)
+    monkeypatch.setattr(
+        "agentpost.adapters.youtube_pw._find_system_browser_channel",
+        lambda: "chrome",
+    )
+    readiness = detect_playwright_browser_channel()
+    assert readiness.available is True
+    assert readiness.channel == "chrome"
+    assert readiness.source == "system_chrome"
+
+
+def test_open_gui_login_session_waits_for_browser_close_without_stdin_input(tmp_path, monkeypatch):
+    import threading
+
+    from agentpost.adapters.youtube_pw import open_gui_login_session
+
+    def _forbid_input(*_args, **_kwargs):
+        raise AssertionError("open_gui_login_session must never call input()")
+
+    monkeypatch.setattr("builtins.input", _forbid_input)
+    log: list[tuple] = []
+    cancel_event = threading.Event()
+    cancel_event.set()  # immediately signals close/cancel so test finishes fast
+
+    open_gui_login_session(
+        "youtube",
+        tmp_path / "gui_profile",
+        cancel_event=cancel_event,
+        playwright_factory=lambda: _FakePlaywrightCM(log),
+    )
+    assert any(entry[0] == "goto" for entry in log)
+
+
+def test_install_playwright_chromium_uses_internal_driver_not_sys_executable(monkeypatch):
+    from agentpost.adapters.youtube_pw import install_playwright_chromium
+
+    captured_cmd: list[list[str]] = []
+
+    class _FakeProc:
+        returncode = 0
+
+        def poll(self):
+            return 0
+
+        def communicate(self, timeout=None):
+            return ("installed", "")
+
+        def terminate(self):
+            pass
+
+    monkeypatch.setattr(
+        "agentpost.adapters.youtube_pw._get_playwright_driver_cmd",
+        lambda: (["/opt/pw/node", "/opt/pw/cli.js"], {"PLAYWRIGHT_NODEJS_PATH": "/opt/pw/node"}),
+    )
+    monkeypatch.setattr(
+        "subprocess.Popen",
+        lambda cmd, **kwargs: (captured_cmd.append(list(cmd)), _FakeProc())[1],
+    )
+
+    install_playwright_chromium()
+    assert captured_cmd == [["/opt/pw/node", "/opt/pw/cli.js", "install", "chromium"]]

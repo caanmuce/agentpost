@@ -6,7 +6,11 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from agentpost.adapters.base import PublishResult, StepCallback
-from agentpost.adapters.youtube_pw import TIKTOK_STUDIO_URL, get_sync_playwright
+from agentpost.adapters.youtube_pw import (
+    TIKTOK_STUDIO_URL,
+    get_sync_playwright,
+    launch_persistent_studio_context,
+)
 from agentpost.config import Settings
 from agentpost.core.errors import ValidationError
 from agentpost.core.validation import (
@@ -95,9 +99,8 @@ class TikTokStudioPlaywrightAdapter:
         remote_url = "https://www.tiktok.com/tiktokstudio/content"
 
         with factory() as pw:
-            context = pw.chromium.launch_persistent_context(
-                str(profile_dir),
-                headless=self._settings.playwright_headless,
+            context = launch_persistent_studio_context(
+                pw, profile_dir, headless=self._settings.playwright_headless
             )
             try:
                 page = context.pages[0] if context.pages else context.new_page()

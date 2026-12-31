@@ -61,6 +61,7 @@ class _GoogleApiDriveClient:
         from googleapiclient.discovery import build
 
         token_path = self._settings.credentials_dir / "gdrive_token.json"
+        sa_path = self._settings.credentials_dir / "gdrive_service_account.json"
         creds: Any = None
 
         if token_path.is_file():
@@ -68,6 +69,11 @@ class _GoogleApiDriveClient:
             if creds and creds.expired and creds.refresh_token:
                 creds.refresh(Request())
                 token_path.write_text(creds.to_json(), encoding="utf-8")
+        elif sa_path.is_file():
+            raw = json.loads(sa_path.read_text(encoding="utf-8"))
+            creds = service_account.Credentials.from_service_account_info(
+                raw, scopes=DRIVE_READONLY_SCOPES
+            )
         elif (
             self._settings.gdrive_credentials_file
             and self._settings.gdrive_credentials_file.is_file()

@@ -90,7 +90,7 @@ def test_calendar_channels_and_supporter_banner_render_on_localhost(tmp_path):
     )
 
     app = create_app(settings, start_worker=False)
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
         r_cal = client.get("/")
         assert r_cal.status_code == 200
         assert "Web UI Synthetic Episode" in r_cal.text

@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}New Publication · AgentPost{% endblock %}
+{% block content %}
+<div style="margin-bottom:1rem;">
+  <a href="/">&larr; Back to Calendar</a>
+</div>
+
+<h1>New Publication</h1>
+<p class="muted">Schedule a video for YouTube (Long or Shorts) or TikTok. Time is entered in <strong>{{ timezone }}</strong>.</p>
+
+{% if error %}
+  <div class="alert" style="border-color:rgba(239,68,68,0.5); color:#fca5a5;">{{ error }}</div>
+{% endif %}
+
+{% if channels|length == 0 %}
+  <div class="card">
+    <p>You need at least one channel before scheduling a video.</p>
+    <a class="btn" href="/channels">Add a Channel First &rarr;</a>
+  </div>
+{% else %}
+<div class="card">
+  <form method="post" action="/publications/new" style="display:grid; gap:0.9rem;">
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:0.85rem;">
+      <div>
+        <label class="muted">Channel</label>
+        <select name="channel_slug" required>
+          {% for ch in channels %}
+            <option value="{{ ch.slug }}" {% if form.get('channel_slug') == ch.slug %}selected{% endif %}>
+              {{ ch.display_name }} ({{ ch.slug }} · {{ ch.platform }}/{{ ch.adapter_mode }})
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="muted">Content Type</label>
+        <select name="content_type" required>
+          <option value="youtube_long" {% if form.get('content_type') == 'youtube_long' %}selected{% endif %}>YouTube Long-form</option>
+          <option value="youtube_short" {% if form.get('content_type') == 'youtube_short' %}selected{% endif %}>YouTube Short</option>
+          <option value="tiktok" {% if form.get('content_type') == 'tiktok' %}selected{% endif %}>TikTok</option>
+        </select>
+      </div>
+      <div>
+        <label class="muted">Scheduled Date &amp; Time ({{ timezone }})</label>
+        <input type="datetime-local" name="scheduled_local" value="{{ form.get('scheduled_local', '') }}" required />
+      </div>
+    </div>
+
+    <div>
+      <label class="muted">Title</label>
+      <input type="text" name="title" value="{{ form.get('title', '') }}" maxlength="100" required placeholder="Video title (<= 100 chars for YouTube)" />
+    </div>
+
+    <div>
+      <label class="muted">Description / Caption</label>
+      <textarea name="description" rows="5" placeholder="Video description, chapters, or TikTok caption">{{ form.get('description', '') }}</textarea>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:0.85rem;">
+      <div>
+        <label class="muted">Tags (comma-separated, YouTube)</label>
+        <input type="text" name="tags" value="{{ form.get('tags', '') }}" placeholder="history, documentary, mysteries" />
+      </div>
+      <div>
+        <label class="muted">Hashtags (space-separated)</label>
+        <input type="text" name="hashtags" value="{{ form.get('hashtags', '') }}" placeholder="#Shorts #history" />
+      </div>
+    </div>
+
+    <div>
+      <label class="muted">Video File (local path or Google Drive URL / gdrive://ID)</label>
+      <div style="display:flex; gap:0.5rem;">
+        <input id="video_source_input" type="text" name="video_source" value="{{ form.get('video_source', '') }}" placeholder="/path/to/video.mp4 or gdrive://FILE_ID" />
+        <button type="button" class="btn-secondary desktop-browse-btn" style="display:none; white-space:nowrap;" onclick="agentpostPickPath('video_source_input', false, ['mp4', 'mov', 'mkv', 'webm'])">Browse…</button>
+      </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:0.85rem;">
+      <div>
+        <label class="muted">Thumbnail (optional, &le; 2 MB .jpg/.png)</label>
+        <div style="display:flex; gap:0.5rem;">
+          <input id="thumb_source_input" type="text" name="thumbnail_source" value="{{ form.get('thumbnail_source', '') }}" placeholder="/path/to/thumb.jpg or gdrive://ID" />
+          <button type="button" class="btn-secondary desktop-browse-btn" style="display:none; white-space:nowrap;" onclick="agentpostPickPath('thumb_source_input', false, ['jpg', 'jpeg', 'png'])">Browse…</button>
+        </div>
+      </div>
+      <div>
+        <label class="muted">Subtitles (optional, .srt/.vtt)</label>
+        <div style="display:flex; gap:0.5rem;">
+          <input id="sub_source_input" type="text" name="subtitle_source" value="{{ form.get('subtitle_source', '') }}" placeholder="/path/to/captions.srt" />
+          <button type="button" class="btn-secondary desktop-browse-btn" style="display:none; white-space:nowrap;" onclick="agentpostPickPath('sub_source_input', false, ['srt', 'vtt', 'sbv'])">Browse…</button>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:0.85rem;">
+      <div>
+        <label class="muted">Privacy</label>
+        <select name="privacy">
+          <option value="public" {% if form.get('privacy', 'public') == 'public' %}selected{% endif %}>Public</option>
+          <option value="unlisted" {% if form.get('privacy') == 'unlisted' %}selected{% endif %}>Unlisted</option>
+          <option value="private" {% if form.get('privacy') == 'private' %}selected{% endif %}>Private</option>
+        </select>
+      </div>
+      <div>
+        <label class="muted">Language</label>
+        <input type="text" name="language" value="{{ form.get('language', 'es') }}" />
+      </div>
+      <div>
+        <label class="muted">Initial Status</label>
+        <select name="status">
+          <option value="scheduled" {% if form.get('status', 'scheduled') == 'scheduled' %}selected{% endif %}>Scheduled</option>
+          <option value="draft" {% if form.get('status') == 'draft' %}selected{% endif %}>Draft</option>
+        </select>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:1.5rem; flex-wrap:wrap; align-items:center;">
+      <label style="display:inline-flex; gap:0.4rem; align-items:center; width:auto;">
+        <input type="checkbox" name="synthetic_content" value="1" style="width:auto;" />
+        <span>Contains synthetic/AI media</span>
+      </label>
+      <label style="display:inline-flex; gap:0.4rem; align-items:center; width:auto;">
+        <input type="checkbox" name="made_for_kids" value="1" style="width:auto;" />
+        <span>Made for kids</span>
+      </label>
+    </div>
+
+    <div>
+      <button type="submit">Schedule Publication</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

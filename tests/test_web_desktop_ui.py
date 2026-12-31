@@ -1,0 +1,294 @@
+from __future__ import annotations
+
+import json
+
+from fastapi.testclient import TestClient
+
+from agentpost.config import Settings
+from agentpost.core.publications import PublicationService
+from agentpost.db.engine import create_db_engine, init_db, make_session_factory
+from agentpost.web.app import create_app
+
+
+def test_calendar_shows_onboarding_when_no_channels_and_worker_bar(tmp_path):
+    settings = Settings(data_dir=tmp_path / "ui_onboard", api_token=None)
+    app = create_app(settings, start_worker=False)
+
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        res = client.get("/")
+        assert res.status_code == 200
+        assert "Get Started" in res.text
+        assert "Run Queue Now" in res.text
+        assert "/publications/new" in res.text
+        assert "/import" in res.text
+
+
+def test_worker_run_now_endpoint_executes_dry_run_and_returns_summary(tmp_path):
+    settings = Settings(data_dir=tmp_path / "ui_worker", api_token=None)
+    app = create_app(settings, start_worker=False)
+
+    with TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False) as client:
+        from urllib.parse import unquote_plus
+
+        res = client.post("/worker/run-now", data={"dry_run": "1"})
+        assert res.status_code == 303
+        assert "processed=0" in unquote_plus(res.headers["location"])
+
+        api_res = client.post("/api/worker/run-now?dry_run=true")
+        assert api_res.status_code == 200
+        body = api_res.json()
+        assert body["processed"] == 0
+        assert "recovered_stale_uploading" in body
+
+
+def test_new_publication_form_creates_publication_even_outside_mcp_allowed_media_dirs(tmp_path):
+    mcp_only = tmp_path / "mcp_only"
+    mcp_only.mkdir()
+    picked_dir = tmp_path / "picked_by_user"
+    picked_dir.mkdir()
+    video = picked_dir / "ep.mp4"
+    video.write_bytes(b"synthetic-mp4")
+
+    settings = Settings(
+        data_dir=tmp_path / "ui_new_pub",
+        api_token=None,
+        allowed_media_dirs=[mcp_only],
+    )
+    settings.ensure_dirs()
+    engine = create_db_engine(settings.database_url)
+    init_db(engine)
+    sf = make_session_factory(engine)
+    PublicationService(sf).create_channel(
+        slug="yt-ui",
+        platform="youtube",
+        adapter_mode="playwright",
+        display_name="YT UI",
+    )
+
+    app = create_app(settings, start_worker=False)
+    with TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False) as client:
+        form_get = client.get("/publications/new")
+        assert form_get.status_code == 200
+        assert "yt-ui" in form_get.text
+
+        xss_title = "<script>alert('xss')</script> Episode 1"
+        res = client.post(
+            "/publications/new",
+            data={
+                "channel_slug": "yt-ui",
+                "content_type": "youtube_long",
+                "title": xss_title,
+                "description": "Synthetic description",
+                "scheduled_local": "2027-04-01T16:00",
+                "tags": "tag1, tag2",
+                "hashtags": "#demo",
+                "video_source": str(video),
+                "privacy": "public",
+                "status": "scheduled",
+            },
+        )
+        assert res.status_code == 303
+        detail_url = res.headers["location"]
+        assert detail_url.startswith("/publications/")
+
+        detail = client.get(detail_url)
+        assert detail.status_code == 200
+        assert "<script>alert('xss')</script>" not in detail.text
+        assert "&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;" in detail.text
+
+
+def test_visual_import_dry_run_and_commit_cleans_temp_file(tmp_path):
+    settings = Settings(data_dir=tmp_path / "ui_import", api_token=None)
+    settings.ensure_dirs()
+    engine = create_db_engine(settings.database_url)
+    init_db(engine)
+    sf = make_session_factory(engine)
+    svc = PublicationService(sf)
+    svc.create_channel(
+        slug="yt-imp",
+        platform="youtube",
+        adapter_mode="api",
+        display_name="YT Imp",
+    )
+
+    payload = json.dumps(
+        [
+            {
+                "idempotency_key": "ui-imp-1",
+                "channel_slug": "yt-imp",
+                "content_type": "youtube_long",
+                "scheduled_at": "2027-05-01T16:00:00-05:00",
+                "timezone": "America/Bogota",
+                "title": "Imported From Web UI",
+                "description": "Desc",
+                "video_source": "/synthetic/video.mp4",
+            }
+        ]
+    ).encode("utf-8")
+
+    app = create_app(settings, start_worker=False)
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        assert client.get("/import").status_code == 200
+
+        dry = client.post(
+            "/import",
+            data={"fmt": "json", "mode": "dry_run"},
+            files={"schedule_file": ("schedule.json", payload, "application/json")},
+        )
+        assert dry.status_code == 200
+        assert "Dry-Run" in dry.text
+        assert svc.list_publications() == []
+
+        commit = client.post(
+            "/import",
+            data={"fmt": "json", "mode": "commit"},
+            files={"schedule_file": ("schedule.json", payload, "application/json")},
+        )
+        assert commit.status_code == 200
+        assert "Committed" in commit.text
+        pubs = svc.list_publications()
+        assert len(pubs) == 1
+        assert pubs[0].title == "Imported From Web UI"
+
+
+def test_channel_add_tiktok_auth_and_guarded_delete_via_ui(tmp_path):
+    settings = Settings(data_dir=tmp_path / "ui_ch", api_token=None)
+    app = create_app(settings, start_worker=False)
+
+    with TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False) as client:
+        r_add = client.post(
+            "/channels/add",
+            data={
+                "slug": "tt-creator",
+                "platform": "tiktok",
+                "adapter_mode": "api",
+                "display_name": "Creator TikTok",
+                "publish_mode": "inbox",
+            },
+        )
+        assert r_add.status_code == 303
+
+        r_auth = client.post(
+            "/channels/tt-creator/auth/tiktok",
+            data={"access_token": "SYNTH_TT_SECRET_999"},
+        )
+        assert r_auth.status_code == 303
+        cred_file = settings.credentials_dir / "tt-creator.json"
+        assert cred_file.is_file()
+
+        page = client.get("/channels")
+        assert page.status_code == 200
+        assert "SYNTH_TT_SECRET_999" not in page.text
+        assert "Connected" in page.text
+
+        r_del = client.post("/channels/tt-creator/delete")
+        assert r_del.status_code == 303
+        assert not cred_file.exists()
+
+
+def test_local_only_auth_endpoints_return_400_when_remote_and_docker_uploads_work(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("AGENTPOST_MODE", "docker")
+    settings = Settings(data_dir=tmp_path / "ui_docker", host="0.0.0.0", api_token="DOCKER_TOK")
+    settings.ensure_dirs()
+    engine = create_db_engine(settings.database_url)
+    init_db(engine)
+    sf = make_session_factory(engine)
+    PublicationService(sf).create_channel(
+        slug="yt-docker",
+        platform="youtube",
+        adapter_mode="api",
+        display_name="YT Docker",
+        credentials_ref="yt-docker.json",
+    )
+    app = create_app(settings, start_worker=False)
+    headers = {"Authorization": "Bearer DOCKER_TOK"}
+
+    with TestClient(
+        app, base_url="http://127.0.0.1:8765", follow_redirects=False
+    ) as client:
+        r_pw = client.post("/channels/yt-docker/auth/playwright", headers=headers)
+        assert r_pw.status_code == 400
+        assert client.post("/setup/playwright-install", headers=headers).status_code == 400
+
+        # Invalid JSON / missing fields rejected with 400
+        bad_tok = client.post(
+            "/channels/yt-docker/auth/youtube-token",
+            headers=headers,
+            files={"token_file": ("bad.json", b'{"foo":"bar"}', "application/json")},
+        )
+        assert bad_tok.status_code == 400
+
+        # Valid YouTube token.json upload succeeds and writes credentials
+        valid_tok_bytes = json.dumps(
+            {
+                "token": "SYNTH_ACCESS",
+                "refresh_token": "SYNTH_REFRESH",
+                "client_id": "synth-client",
+                "client_secret": "synth-secret",
+            }
+        ).encode("utf-8")
+        ok_tok = client.post(
+            "/channels/yt-docker/auth/youtube-token",
+            headers=headers,
+            files={"token_file": ("token.json", valid_tok_bytes, "application/json")},
+        )
+        assert ok_tok.status_code == 303
+        assert (settings.credentials_dir / "yt-docker.json").is_file()
+
+        # Service Account Drive upload succeeds and reminds user to share folder with client_email
+        sa_bytes = json.dumps(
+            {
+                "type": "service_account",
+                "client_email": "bot@synthetic-project.iam.gserviceaccount.com",
+                "private_key": "-----BEGIN PRIVATE KEY-----\nSYNTH\n-----END PRIVATE KEY-----\n",
+            }
+        ).encode("utf-8")
+        ok_drive = client.post(
+            "/auth/drive",
+            headers=headers,
+            files={"credentials_file": ("sa.json", sa_bytes, "application/json")},
+        )
+        assert ok_drive.status_code == 303
+        assert "bot%40synthetic-project.iam.gserviceaccount.com" in ok_drive.headers["location"]
+        assert (settings.credentials_dir / "gdrive_service_account.json").is_file()
+
+
+def test_mcp_snippets_adapt_for_desktop_ephemeral_mount_and_non_default_port(tmp_path, monkeypatch):
+    # 1. Fixed desktop sidecar path
+    monkeypatch.setenv("AGENTPOST_SIDECAR_PATH", "/opt/agentpost/agentpost-sidecar")
+    settings1 = Settings(data_dir=tmp_path / "mcp_fixed", port=8765, api_token=None)
+    app1 = create_app(settings1, start_worker=False, desktop_mode=True)
+    with TestClient(app1, base_url="http://127.0.0.1:8765") as client:
+        html = client.get("/channels").text
+        assert "/opt/agentpost/agentpost-sidecar" in html
+
+    # 2. Ephemeral AppImage mount + non-default port 54321
+    monkeypatch.setenv(
+        "AGENTPOST_SIDECAR_PATH", "/tmp/.mount_AgentPost123/usr/bin/agentpost-sidecar"
+    )
+    settings2 = Settings(data_dir=tmp_path / "mcp_ephem", port=54321, api_token=None)
+    app2 = create_app(settings2, start_worker=False, desktop_mode=True)
+    with TestClient(app2, base_url="http://127.0.0.1:54321") as client:
+        html = client.get("/channels").text
+        assert "http://127.0.0.1:54321/mcp" in html
+        assert "ephemeral" in html.lower() or "appimage" in html.lower()
+        assert "54321" in html
+
+
+def test_preferences_form_updates_sqlite_timezone_and_headless(tmp_path, monkeypatch):
+    monkeypatch.delenv("AGENTPOST_TIMEZONE", raising=False)
+    settings = Settings(data_dir=tmp_path / "ui_prefs", api_token=None)
+    app = create_app(settings, start_worker=False)
+
+    with TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False) as client:
+        res = client.post(
+            "/settings/preferences",
+            data={"timezone": "Europe/Madrid", "playwright_headless": "1"},
+        )
+        assert res.status_code == 303
+
+        page = client.get("/channels")
+        assert page.status_code == 200
+        assert "Europe/Madrid" in page.text

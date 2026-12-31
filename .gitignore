@@ -37,3 +37,7 @@ tmp/
 Thumbs.db
 .vscode/
 .idea/
+
+# Desktop build artifacts
+desktop/src-tauri/target/
+desktop/node_modules/
