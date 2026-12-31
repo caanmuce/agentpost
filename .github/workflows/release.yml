@@ -1,0 +1,175 @@
+name: Desktop Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    name: Build (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            sidecar_ext: ".exe"
+          - platform: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            sidecar_ext: ""
+          - platform: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            sidecar_ext: ""
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux Tauri & tray dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libgtk-3-dev \
+            libssl-dev
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Install Python package with Playwright SDK & Desktop PyInstaller extras
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[playwright,desktop]"
+
+      - name: Build frozen Python sidecar
+        run: python packaging/build_sidecar.py --target ${{ matrix.target }}
+
+      - name: Smoke-test frozen sidecar (MCP stdio, Alembic, tzdata, shutdown)
+        run: |
+          python packaging/smoke_test_sidecar.py \
+            "desktop/src-tauri/binaries/agentpost-sidecar-${{ matrix.target }}${{ matrix.sidecar_ext }}"
+
+      - name: Ad-hoc codesign sidecar binary on macOS
+        if: matrix.os == 'macos-latest'
+        run: |
+          codesign --force --sign - \
+            "desktop/src-tauri/binaries/agentpost-sidecar-${{ matrix.target }}"
+          codesign --verify --verbose=2 \
+            "desktop/src-tauri/binaries/agentpost-sidecar-${{ matrix.target }}"
+
+      - name: Install Tauri CLI in desktop/
+        working-directory: desktop
+        run: npm install
+
+      - name: Build Tauri v2 Desktop Installers
+        working-directory: desktop
+        env:
+          # Ad-hoc sign macOS .app before DMG creation when no Apple Developer identity is configured
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+          # Allow AppImage creation on GitHub runners without FUSE
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npx tauri build --target ${{ matrix.target }}
+
+      - name: Verify macOS .app bundle signature
+        if: matrix.os == 'macos-latest'
+        run: |
+          APP_BUNDLE="desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/AgentPost.app"
+          if [ -d "${APP_BUNDLE}" ]; then
+            codesign --verify --deep --strict --verbose=2 "${APP_BUNDLE}"
+          fi
+
+      - name: Collect installer artifacts
+        shell: bash
+        run: |
+          mkdir -p release-artifacts/${{ matrix.platform }}
+          BUNDLE_DIR="desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
+          find "${BUNDLE_DIR}" -maxdepth 2 -type f \( \
+            -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \
+          \) -exec cp -v {} release-artifacts/${{ matrix.platform }}/ \;
+          ls -lh release-artifacts/${{ matrix.platform }}/
+
+      - name: Upload platform artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentpost-${{ matrix.platform }}
+          path: release-artifacts/${{ matrix.platform }}/*
+          if-no-files-found: error
+
+  publish-draft-release:
+    name: Create Draft GitHub Release
+    needs: build-desktop
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: all-artifacts
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create Draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          cat <<'EOF' > release-notes.md
+          ## AgentPost Desktop Release
+
+          Self-hosted, MIT open-source, MCP-first video scheduler and uploader for YouTube (Long + Shorts) and TikTok.
+
+          ### Included Installers
+          - **Windows (x64):** `.exe` (NSIS installer) and `.msi`
+          - **macOS (Apple Silicon arm64):** `.dmg`
+          - **Linux (x64):** `.AppImage` and `.deb`
+          - **Checksums:** `SHA256SUMS.txt`
+
+          ### Opening Unsigned Open-Source Binaries
+          This community release is not signed with a paid Apple Developer or Windows EV certificate yet:
+          - **Windows SmartScreen:** Click **More info** -> **Run anyway**.
+          - **macOS Gatekeeper (ad-hoc signed):** Drag `AgentPost.app` into `/Applications`, then run once in Terminal:
+            ```bash
+            xattr -cr /Applications/AgentPost.app
+            ```
+          - **Linux `.AppImage`:** Mark executable (`chmod +x AgentPost*.AppImage`) and run. For persistent stdio MCP paths, `.deb` is recommended.
+          EOF
+
+          gh release create "${TAG}" all-artifacts/* \
+            --draft \
+            --title "AgentPost ${TAG}" \
+            --notes-file release-notes.md
