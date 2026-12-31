@@ -54,7 +54,10 @@ class UTCDateTime(TypeDecorator[datetime]):
             raise TypeError(f"Expected datetime, got {type(value).__name__}")
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("Naive datetime is not allowed; provide a timezone-aware datetime")
-        return value.astimezone(UTC)
+        utc_dt = value.astimezone(UTC)
+        if dialect.name == "sqlite":
+            return utc_dt.replace(tzinfo=None)
+        return utc_dt
 
     def process_result_value(self, value: datetime | None, dialect: Any) -> datetime | None:
         if value is None:

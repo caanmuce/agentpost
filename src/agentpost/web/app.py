@@ -45,10 +45,19 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     license_service = LicenseService(settings, session_factory)
     resolver = build_default_resolver(settings)
     adapters = build_default_adapter_registry(settings)
-    worker = WorkerRunner(session_factory, adapters, resolver, quota_tracker)
+    worker = WorkerRunner(
+        session_factory,
+        adapters,
+        resolver,
+        quota_tracker,
+        stale_upload_timeout_seconds=settings.stale_upload_timeout_seconds,
+    )
 
     mcp_server = create_mcp_server(settings)
-    mcp_http_app = mcp_server.streamable_http_app(streamable_http_path="/")
+    mcp_http_app = mcp_server.streamable_http_app(
+        streamable_http_path="/mcp",
+        host=settings.host,
+    )
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -120,7 +129,8 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
             key=SESSION_COOKIE_NAME,
             value=make_session_cookie_value(settings.api_token),
             httponly=True,
-            samesite="lax",
+            secure=settings.cookie_secure or request.url.scheme == "https",
+            samesite=settings.cookie_samesite,
         )
         return resp
 
@@ -316,7 +326,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         except (ConflictError, ValidationError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    # Mount MCP Streamable HTTP transport at /mcp
-    app.mount("/mcp", mcp_http_app)
+    # Register MCP Streamable HTTP route directly at /mcp (avoids Mount 307 redirect)
+    app.router.routes.extend(mcp_http_app.routes)
 
     return app

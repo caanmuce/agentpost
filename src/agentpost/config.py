@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator, model_validator
@@ -45,7 +46,10 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8765
     api_token: str | None = None
+    cookie_secure: bool = False
+    cookie_samesite: Literal["lax", "strict"] = "lax"
     poll_interval_seconds: int = 60
+    stale_upload_timeout_seconds: int = 3600
     youtube_daily_quota: int = 10000
     playwright_headless: bool = False
     gdrive_credentials_file: Path | None = None

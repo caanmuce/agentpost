@@ -183,3 +183,75 @@ def test_alembic_upgrade_head_on_clean_db(tmp_path):
             )
         )
         db.commit()
+
+
+def test_utc_datetime_sqlite_lexicographical_format_and_sql_lte_comparison(tmp_path):
+    import re
+
+    from sqlalchemy import select
+
+    engine = create_db_engine(f"sqlite:///{tmp_path}/lex.db")
+    init_db(engine)
+    Session = make_session_factory(engine)
+    tz_bogota = timezone(timedelta(hours=-5))
+    tz_madrid = timezone(timedelta(hours=2))
+
+    with Session() as db:
+        ch = Channel(
+            slug="yt-lex",
+            platform="youtube",
+            adapter_mode="api",
+            display_name="Lex",
+            credentials_ref="yt.json",
+        )
+        db.add(ch)
+        db.flush()
+        # 20:30:00.123456 UTC (from +02:00)
+        db.add(
+            Publication(
+                idempotency_key="lex-early",
+                channel_id=ch.id,
+                content_type="youtube_long",
+                status="scheduled",
+                scheduled_at=datetime(2027, 1, 2, 22, 30, 0, 123456, tzinfo=tz_madrid),
+                timezone="Europe/Madrid",
+                title="Early",
+                description="Desc",
+                video_source="/synthetic/1.mp4",
+            )
+        )
+        # 21:00:00.000000 UTC (from -05:00)
+        db.add(
+            Publication(
+                idempotency_key="lex-late",
+                channel_id=ch.id,
+                content_type="youtube_long",
+                status="scheduled",
+                scheduled_at=datetime(2027, 1, 2, 16, 0, 0, 0, tzinfo=tz_bogota),
+                timezone="America/Bogota",
+                title="Late",
+                description="Desc",
+                video_source="/synthetic/2.mp4",
+            )
+        )
+        db.commit()
+
+    with engine.connect() as conn:
+        raw_rows = conn.execute(
+            text("SELECT idempotency_key, scheduled_at FROM publications ORDER BY scheduled_at ASC")
+        ).fetchall()
+    assert [r[0] for r in raw_rows] == ["lex-early", "lex-late"]
+    for _, raw_ts in raw_rows:
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}", raw_ts), raw_ts
+
+    # Real SQL <= comparison using non-UTC aware cutoff (20:45 UTC expressed in -05:00 = 15:45)
+    cutoff_bogota = datetime(2027, 1, 2, 15, 45, 0, tzinfo=tz_bogota)
+    with Session() as db:
+        due = list(
+            db.scalars(
+                select(Publication)
+                .where(Publication.scheduled_at <= cutoff_bogota)
+                .order_by(Publication.scheduled_at.asc())
+            ).all()
+        )
+    assert [p.idempotency_key for p in due] == ["lex-early"]

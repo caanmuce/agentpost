@@ -178,3 +178,40 @@ def test_mcp_rejects_paths_outside_allowed_media_dirs_or_inside_credentials_dir(
     secret.write_text("{}", encoding="utf-8")
     with pytest.raises(ValidationError, match="credentials"):
         validate_mcp_file_path(str(secret), settings)
+
+
+def test_mcp_rejects_symlink_escaping_allowed_media_dir(mcp_env, tmp_path):
+    _, settings, media_dir = mcp_env
+    outside = tmp_path / "outside_secret.txt"
+    outside.write_text("secret", encoding="utf-8")
+    escape_link = media_dir / "escape.mp4"
+    escape_link.symlink_to(outside)
+
+    with pytest.raises(ValidationError, match="AGENTPOST_ALLOWED_MEDIA_DIRS"):
+        validate_mcp_file_path(str(escape_link), settings)
+
+    cred_file = settings.credentials_dir / "oauth.json"
+    cred_file.write_text("{}", encoding="utf-8")
+    cred_link = media_dir / "cred_link.mp4"
+    cred_link.symlink_to(cred_file)
+
+    with pytest.raises(ValidationError, match="credentials"):
+        validate_mcp_file_path(str(cred_link), settings)
+
+
+def test_configure_stdio_logging_routes_logs_and_warnings_to_stderr_never_stdout(capsys):
+    import logging
+    import warnings
+
+    from agentpost.mcp_server import configure_stdio_logging
+
+    configure_stdio_logging()
+    logging.warning("mcp-audit-root-log")
+    logging.getLogger("sqlalchemy.engine").warning("mcp-audit-sql-log")
+    warnings.warn("mcp-audit-warning", UserWarning, stacklevel=1)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "mcp-audit-root-log" in captured.err
+    assert "mcp-audit-sql-log" in captured.err
+    assert "mcp-audit-warning" in captured.err

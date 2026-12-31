@@ -26,5 +26,11 @@ jobs:
       - name: Lint with ruff
         run: ruff check .
 
+      - name: Verify Alembic migration on clean DB
+        run: |
+          TMP_DB="$(mktemp --suffix=.db)"
+          AGENTPOST_DATABASE_URL="sqlite:///${TMP_DB}" alembic upgrade head
+          rm -f "${TMP_DB}"
+
       - name: Run test suite
         run: pytest -q

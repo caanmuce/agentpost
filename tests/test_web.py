@@ -107,3 +107,56 @@ def test_calendar_channels_and_supporter_banner_render_on_localhost(tmp_path):
         assert "Claude Code" in r_ch.text
         assert "Codex" in r_ch.text
         assert "yt-web.json" not in r_ch.text
+
+
+def test_mcp_post_with_valid_bearer_has_no_redirect_and_invalid_returns_401(tmp_path):
+    settings = Settings(data_dir=tmp_path / "ap_mcp_auth", api_token="SYNTH_SECRET_TOKEN")
+    app = create_app(settings, start_worker=False)
+
+    with TestClient(app, follow_redirects=False) as client:
+        unauth = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+            headers={"Host": "127.0.0.1:8765"},
+        )
+        assert unauth.status_code == 401
+        assert "location" not in unauth.headers
+
+        authed = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "1.0"},
+                },
+            },
+            headers={
+                "Host": "127.0.0.1:8765",
+                "Authorization": "Bearer SYNTH_SECRET_TOKEN",
+                "Accept": "application/json, text/event-stream",
+            },
+        )
+        assert authed.status_code not in {301, 302, 303, 307, 308, 401}
+        assert authed.status_code == 200
+
+
+def test_login_cookie_respects_configurable_secure_and_samesite(tmp_path):
+    settings = Settings(
+        data_dir=tmp_path / "ap_cookie",
+        api_token="SYNTH_SECRET_TOKEN",
+        cookie_secure=True,
+        cookie_samesite="strict",
+    )
+    app = create_app(settings, start_worker=False)
+
+    with TestClient(app, follow_redirects=False) as client:
+        r_ok = client.post("/login", data={"token": "SYNTH_SECRET_TOKEN"})
+        assert r_ok.status_code == 303
+        set_cookie = r_ok.headers.get("set-cookie", "")
+        assert "HttpOnly" in set_cookie
+        assert "Secure" in set_cookie
+        assert "samesite=strict" in set_cookie.lower()

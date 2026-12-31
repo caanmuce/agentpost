@@ -330,3 +330,51 @@ def test_ambiguous_permanent_and_quota_exceeded_error_handling(env):
     assert q_row.status == "paused_quota"
     assert q_row.attempts == 0
     assert q_row.next_retry_at == datetime(2027, 1, 11, 0, 0, tzinfo=UTC)
+
+
+def test_run_once_recovers_stale_uploading_to_needs_review_and_preserves_fresh(env):
+    sf, svc, quota, resolver, video = env
+    svc.create_channel(
+        slug="yt-1", platform="youtube", adapter_mode="api", display_name="YT", credentials_ref="a"
+    )
+    now = datetime(2027, 1, 10, 12, 0, tzinfo=UTC)
+    stale = svc.schedule_publication(
+        PublicationCreate(
+            idempotency_key="stale-up",
+            channel_slug="yt-1",
+            content_type="youtube_long",
+            scheduled_at=now + timedelta(hours=1),
+            timezone="America/Bogota",
+            title="Stale Upload",
+            video_source=str(video),
+        )
+    )
+    fresh = svc.schedule_publication(
+        PublicationCreate(
+            idempotency_key="fresh-up",
+            channel_slug="yt-1",
+            content_type="youtube_long",
+            scheduled_at=now + timedelta(hours=2),
+            timezone="America/Bogota",
+            title="Fresh Upload",
+            video_source=str(video),
+        )
+    )
+    with sf() as db:
+        r_stale = db.get(Publication, stale.id)
+        r_fresh = db.get(Publication, fresh.id)
+        assert r_stale is not None and r_fresh is not None
+        r_stale.status = "uploading"
+        r_stale.upload_started_at = now - timedelta(seconds=1801)
+        r_fresh.status = "uploading"
+        r_fresh.upload_started_at = now - timedelta(seconds=60)
+        db.commit()
+
+    reg = AdapterRegistry()
+    reg.register("youtube", "api", _StubAdapter(name="youtube_api"))
+    runner = WorkerRunner(sf, reg, resolver, quota, stale_upload_timeout_seconds=1800)
+    summary = runner.run_once(now=now)
+
+    assert summary.recovered_stale_uploading == 1
+    assert svc.get_publication(stale.id).status == "needs_review"
+    assert svc.get_publication(fresh.id).status == "uploading"

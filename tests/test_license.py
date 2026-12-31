@@ -94,3 +94,21 @@ def test_license_http_500_without_cache_falls_back_to_community(tmp_path, db_ses
     status = svc.get_status()
     assert status.tier == "community"
     assert status.valid is False
+
+
+def test_license_empty_key_makes_zero_external_http_calls_even_with_endpoint(
+    tmp_path, db_session_factory
+):
+    def forbidden_handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"Unexpected external call to {request.url}")
+
+    client = httpx.Client(transport=httpx.MockTransport(forbidden_handler))
+    settings = Settings(
+        data_dir=tmp_path,
+        license_key="",
+        license_endpoint="https://license.example.test/validate",
+    )
+    svc = LicenseService(settings, db_session_factory, http_client=client)
+    status = svc.get_status()
+    assert status.tier == "community"
+    assert status.valid is False

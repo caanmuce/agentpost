@@ -27,6 +27,7 @@ class RunSummary:
     failed: int = 0
     skipped_quota: int = 0
     promoted_published: int = 0
+    recovered_stale_uploading: int = 0
 
 
 def _is_dispatch_eligible(pub: Publication, adapter: PlatformAdapter, now: datetime) -> bool:
@@ -48,11 +49,39 @@ class WorkerRunner:
         adapter_registry: AdapterRegistry,
         asset_resolver: AssetResolver,
         quota_tracker: QuotaTracker,
+        *,
+        stale_upload_timeout_seconds: int = 3600,
     ) -> None:
         self._session_factory = session_factory
         self._adapters = adapter_registry
         self._resolver = asset_resolver
         self._quota = quota_tracker
+        self._stale_upload_timeout_seconds = stale_upload_timeout_seconds
+
+    def _recover_stale_uploads(self, now: datetime, *, dry_run: bool) -> int:
+        """Move publications stuck in 'uploading' past the threshold to 'needs_review'."""
+        cutoff = now - timedelta(seconds=self._stale_upload_timeout_seconds)
+        with self._session_factory() as db:
+            stale_rows = list(
+                db.scalars(
+                    select(Publication).where(
+                        Publication.status == "uploading",
+                        (Publication.upload_started_at <= cutoff)
+                        | (Publication.upload_started_at.is_(None)),
+                    )
+                ).all()
+            )
+            if not dry_run and stale_rows:
+                for row in stale_rows:
+                    row.status = "needs_review"
+                    row.last_error = (
+                        f"Upload remained in 'uploading' past "
+                        f"{self._stale_upload_timeout_seconds}s threshold; moved to "
+                        "needs_review to prevent duplicate upload."
+                    )
+                    row.updated_at = now
+                db.commit()
+            return len(stale_rows)
 
     def _promote_past_remote(self, now: datetime, *, dry_run: bool) -> int:
         with self._session_factory() as db:
@@ -118,6 +147,7 @@ class WorkerRunner:
         current = (now or utc_now()).astimezone(UTC)
         day_key = utc_day_key(current)
         summary = RunSummary()
+        summary.recovered_stale_uploading = self._recover_stale_uploads(current, dry_run=dry_run)
         summary.promoted_published = self._promote_past_remote(current, dry_run=dry_run)
 
         with self._session_factory() as db:

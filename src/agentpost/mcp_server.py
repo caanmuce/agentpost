@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import logging
+import sys
+import warnings
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -19,6 +22,39 @@ from agentpost.db.models import Channel, Publication
 from agentpost.sources.registry import build_default_resolver
 
 
+def configure_stdio_logging() -> None:
+    """Route all Python logs, SQLAlchemy logs, and warnings to stderr so stdio stays clean."""
+    root = logging.getLogger()
+    for handler in list(root.handlers):
+        if isinstance(handler, logging.StreamHandler) and handler.stream is sys.stdout:
+            handler.setStream(sys.stderr)
+    logging.basicConfig(
+        level=logging.WARNING,
+        stream=sys.stderr,
+        format="%(levelname)s [%(name)s] %(message)s",
+        force=True,
+    )
+    for logger_name in ("sqlalchemy", "sqlalchemy.engine", "mcp"):
+        logger = logging.getLogger(logger_name)
+        for handler in list(logger.handlers):
+            if isinstance(handler, logging.StreamHandler) and handler.stream is sys.stdout:
+                handler.setStream(sys.stderr)
+    logging.captureWarnings(True)
+
+    def _stderr_showwarning(
+        message: Warning | str,
+        category: type[Warning],
+        filename: str,
+        lineno: int,
+        file: Any = None,
+        line: str | None = None,
+    ) -> None:
+        target = sys.stderr if file is None or file is sys.stdout else file
+        target.write(warnings.formatwarning(message, category, filename, lineno, line))
+
+    warnings.showwarning = _stderr_showwarning
+
+
 def validate_mcp_file_path(raw_path: str, settings: Settings) -> Path:
     """Validate a local file path passed to an MCP tool against sensitive and allowed dirs."""
     text = raw_path.strip()
@@ -26,17 +62,17 @@ def validate_mcp_file_path(raw_path: str, settings: Settings) -> Path:
         text = text[len("file://") :]
     resolved = Path(text).expanduser().resolve()
 
-    # Always block access to credentials_dir and browser profiles_dir
+    # Always block access to credentials_dir and browser profiles_dir (symlink-safe)
     cred_dir = settings.credentials_dir.expanduser().resolve()
     prof_dir = settings.profiles_dir.expanduser().resolve()
-    if resolved == cred_dir or cred_dir in resolved.parents:
+    if resolved.is_relative_to(cred_dir):
         raise ValidationError("Access to credentials directory is forbidden from MCP tools")
-    if resolved == prof_dir or prof_dir in resolved.parents:
+    if resolved.is_relative_to(prof_dir):
         raise ValidationError("Access to browser profiles directory is forbidden from MCP tools")
 
     if settings.allowed_media_dirs:
         allowed = [d.expanduser().resolve() for d in settings.allowed_media_dirs]
-        if not any(resolved == root or root in resolved.parents for root in allowed):
+        if not any(resolved.is_relative_to(root) for root in allowed):
             raise ValidationError(
                 f"Path {resolved} is outside AGENTPOST_ALLOWED_MEDIA_DIRS"
             )
@@ -362,6 +398,7 @@ def create_mcp_server(settings: Settings) -> MCPServer:
 
 
 def run_stdio_mcp(settings: Settings) -> None:
-    """Run the AgentPost MCP server over stdio."""
+    """Run the AgentPost MCP server over stdio with all logs/warnings routed to stderr."""
+    configure_stdio_logging()
     server = create_mcp_server(settings)
     server.run(transport="stdio")

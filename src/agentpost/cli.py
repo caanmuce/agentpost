@@ -304,12 +304,14 @@ def cmd_run_once(
         build_default_adapter_registry(cfg),
         build_default_resolver(cfg),
         QuotaTracker(sf),
+        stale_upload_timeout_seconds=cfg.stale_upload_timeout_seconds,
     )
     summary = runner.run_once(dry_run=dry_run, limit=limit)
     console.print(
         f"processed={summary.processed} succeeded={summary.succeeded} "
         f"failed={summary.failed} skipped_quota={summary.skipped_quota} "
-        f"promoted_published={summary.promoted_published}"
+        f"promoted_published={summary.promoted_published} "
+        f"recovered_stale={summary.recovered_stale_uploading}"
     )
     if summary.failed:
         raise typer.Exit(code=1)
@@ -342,6 +344,11 @@ def cmd_status() -> None:
 @app.command("mcp")
 def cmd_mcp() -> None:
     """Run the AgentPost MCP server over stdio."""
+    global console
+    from agentpost.mcp_server import configure_stdio_logging
+
+    console = Console(stderr=True)
+    configure_stdio_logging()
     cfg = get_settings()
     run_stdio_mcp(cfg)
 

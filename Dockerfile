@@ -7,8 +7,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     AGENTPOST_HOST=0.0.0.0 \
     AGENTPOST_PORT=8765
 
-RUN useradd --create-home --shell /bin/bash agentpost \
-    && mkdir -p /data /app \
+ARG UID=1000
+ARG GID=1000
+
+RUN groupadd --gid "${GID}" agentpost \
+    && useradd --uid "${UID}" --gid "${GID}" --create-home --shell /bin/bash agentpost \
+    && mkdir -p /data/credentials /data/profiles /app \
+    && chmod 700 /data/credentials /data/profiles \
     && chown -R agentpost:agentpost /data /app
 
 WORKDIR /app
