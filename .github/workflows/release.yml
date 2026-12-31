@@ -159,7 +159,7 @@ jobs:
           ### Included Installers
           - **Windows (x64):** `.exe` (NSIS installer) and `.msi`
           - **macOS (Apple Silicon arm64):** `.dmg`
-          - **Linux (x64):** `.AppImage` and `.deb`
+          - **Linux (x64):** `.deb` (~128 MiB, lightest download — recommended) and `.AppImage` (~203 MiB, portable)
           - **Checksums:** `SHA256SUMS.txt`
 
           ### Opening Unsigned Open-Source Binaries
@@ -169,7 +169,7 @@ jobs:
             ```bash
             xattr -cr /Applications/AgentPost.app
             ```
-          - **Linux `.AppImage`:** Mark executable (`chmod +x AgentPost*.AppImage`) and run. For persistent stdio MCP paths, `.deb` is recommended.
+          - **Linux (`.deb` / `.AppImage`):** `.deb` is the lightest download (~128 MiB) and recommended for persistent stdio MCP paths. For the portable `.AppImage` (~203 MiB), mark it executable (`chmod +x AgentPost*.AppImage`) and run.
           EOF
 
           gh release create "${TAG}" all-artifacts/* \

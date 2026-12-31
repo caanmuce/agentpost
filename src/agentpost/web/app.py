@@ -106,7 +106,7 @@ def create_app(
                     with contextlib.suppress(asyncio.CancelledError):
                         await worker_task
 
-    app = FastAPI(title="AgentPost", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="AgentPost", version="0.2.0", lifespan=lifespan)
     app.state.auth_jobs = auth_jobs
     localhost_guard_enabled = (not settings.api_token) and (
         desktop_mode or is_loopback_host(settings.host)

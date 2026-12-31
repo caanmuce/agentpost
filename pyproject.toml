@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentpost"
-version = "0.1.0"
+version = "0.2.0"
 description = "Self-hosted, MIT open-source, MCP-first video scheduler and uploader for YouTube and TikTok."
 readme = "README.md"
 license = { file = "LICENSE" }
