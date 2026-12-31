@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+
+# Local runtime data & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+credentials/
+profiles/
+tmp/
+.agentpost/
+
+# Media files
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
