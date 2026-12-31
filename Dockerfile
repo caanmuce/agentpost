@@ -18,7 +18,7 @@ RUN groupadd --gid "${GID}" agentpost \
 
 WORKDIR /app
 
-COPY pyproject.toml README.md LICENSE alembic.ini ./
+COPY pyproject.toml README.md LICENSE LICENSE-NOTICE.md alembic.ini ./
 COPY src ./src
 
 # Slim API-only install (Playwright desktop extra intentionally excluded)

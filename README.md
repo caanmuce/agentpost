@@ -1,6 +1,6 @@
 # AgentPost
 
-**Self-hosted, open-source (MIT), MCP-first video scheduler and uploader for YouTube (long-form + Shorts) and TikTok.**
+**Self-hosted, open-source (`AGPL-3.0-only`), MCP-first video scheduler and uploader for YouTube (long-form + Shorts) and TikTok.**
 
 Built for creators who publish frequently without monthly SaaS post caps and want either a **zero-terminal Desktop App** or coding agents (**Antigravity**, **Claude Code**, **Claude Desktop**, **OpenAI Codex**) managing their publishing calendar directly via **MCP**.
 
@@ -12,7 +12,7 @@ Built for creators who publish frequently without monthly SaaS post caps and wan
 - **Dual publishing engine** — Official APIs (`youtube_api`, `tiktok_api`) **and** Day-1 Playwright Studio adapters (`youtube_studio_pw`, `tiktok_studio_pw`) reusing system Chrome/Edge or on-demand Chromium.
 - **Local & Google Drive assets** — Reads videos, Shorts, thumbnails, and `.srt` captions from local folders or Google Drive with ephemeral temp downloads and guaranteed cleanup.
 - **Crash-safe & idempotent** — Persists `remote_video_id` and completed steps before thumbnail/caption calls, recovers stale uploads to `needs_review`, and never double-uploads.
-- **100% open core (MIT)** — Optional non-blocking Supporter license that never gates core features.
+- **100% open-source core (`AGPL-3.0-only`)** — Optional commercial licensing for proprietary integrations and non-blocking Supporter conveniences that never gate core features.
 
 ## Quick Start
 
@@ -73,6 +73,18 @@ Run over `stdio` (local) or connect to Streamable HTTP (`http://127.0.0.1:8765/m
 - [Desktop App Design Document](docs/superpowers/specs/2026-12-31-desktop-app-design.md)
 - [Agent Rules & Instructions](AGENTS.md)
 
+## Philosophy, Roadmap & Support
+
+- **Open-source self-hosted core (`AGPL-3.0-only`), zero artificial caps:** Unlimited scheduling, channels, MCP tools, CLI, Desktop App, local/Google Drive sources, and all platform adapters are 100% free and open-source — no 20-post monthly paywalls.
+- **Signed installers & auto-updates as a community goal:** Code-signing certificates (Apple Developer notarization + Windows EV signing) and automatic desktop updates are funded as a shared community milestone to benefit every user.
+- **Optional hosted & Pro sustainability:** Optional hosted services (managed Cloud worker, OAuth relay, encrypted cross-device sync, managed notifications, multi-brand workspaces) and commercial licenses for closed/proprietary integrations may be operated separately to sustain long-term development.
+- **Contributing & Brand:** See [CONTRIBUTING.md](CONTRIBUTING.md) (including our OSI-guaranteed CLA) and [TRADEMARK.md](TRADEMARK.md).
+
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Dual-licensed under **GNU AGPL-3.0-only** and an optional commercial license:
+
+- Full license text: [LICENSE](LICENSE) (`AGPL-3.0-only`)
+- Human-readable summary, commercial licensing & scope: [LICENSE-NOTICE.md](LICENSE-NOTICE.md)
+- Contributor guide & CLA: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Trademark policy: [TRADEMARK.md](TRADEMARK.md)

@@ -154,7 +154,7 @@ jobs:
           cat <<'EOF' > release-notes.md
           ## AgentPost Desktop Release
 
-          Self-hosted, MIT open-source, MCP-first video scheduler and uploader for YouTube (Long + Shorts) and TikTok.
+          Self-hosted, **AGPL-3.0-only** open-source (with optional commercial licensing), MCP-first video scheduler and uploader for YouTube (Long + Shorts) and TikTok.
 
           ### Included Installers
           - **Windows (x64):** `.exe` (NSIS installer) and `.msi`
@@ -170,6 +170,9 @@ jobs:
             xattr -cr /Applications/AgentPost.app
             ```
           - **Linux (`.deb` / `.AppImage`):** `.deb` is the lightest download (~128 MiB) and recommended for persistent stdio MCP paths. For the portable `.AppImage` (~203 MiB), mark it executable (`chmod +x AgentPost*.AppImage`) and run.
+
+          ### License
+          Licensed under **GNU AGPL-3.0-only** (`LICENSE`), with an optional commercial license available for closed/proprietary integrations — see `LICENSE-NOTICE.md`.
           EOF
 
           gh release create "${TAG}" all-artifacts/* \

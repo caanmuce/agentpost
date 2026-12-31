@@ -3,7 +3,7 @@
 Single source of truth for all coding agents (**Antigravity**, **Claude Code**, **OpenAI Codex**). `CLAUDE.md` imports this file; edit here, do not duplicate.
 
 ## What AgentPost Is
-Self-hosted, MIT open-source, **MCP-first** video scheduler and uploader for **YouTube (long-form + Shorts)** and **TikTok** (extensible to more platforms via adapters). Built for creators who hit SaaS monthly limits (like Metricool's 20-post cap) and want coding agents to manage their publishing calendar end-to-end.
+Self-hosted, AGPL-3.0-only open-source (with optional commercial license), **MCP-first** video scheduler and uploader for **YouTube (long-form + Shorts)** and **TikTok** (extensible to more platforms via adapters). Built for creators who hit SaaS monthly limits (like Metricool's 20-post cap) and want coding agents to manage their publishing calendar end-to-end.
 
 ## Key Documents (Read First in a New Session)
 1. **Design Spec:** `docs/superpowers/specs/2026-12-31-agentpost-design.md`

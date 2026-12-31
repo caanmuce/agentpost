@@ -5,9 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agentpost"
 version = "0.2.0"
-description = "Self-hosted, MIT open-source, MCP-first video scheduler and uploader for YouTube and TikTok."
+description = "Self-hosted, AGPL-3.0-only open-source, MCP-first video scheduler and uploader for YouTube and TikTok."
 readme = "README.md"
 license = { file = "LICENSE" }
+classifiers = [
+    "License :: OSI Approved :: GNU Affero General Public License v3",
+]
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.13.0",

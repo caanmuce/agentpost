@@ -119,6 +119,10 @@ def build_pyinstaller_args(
         "--add-data",
         f"{alembic_ini}{sep}.",
     ]
+    for license_doc in ("LICENSE", "LICENSE-NOTICE.md"):
+        doc_path = repo_root / license_doc
+        if doc_path.exists():
+            args.extend(["--add-data", f"{doc_path}{sep}."])
     for hidden in HIDDEN_IMPORTS:
         args.extend(["--hidden-import", hidden])
     args.append(str(entry_script))

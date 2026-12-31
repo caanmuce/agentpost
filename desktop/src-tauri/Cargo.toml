@@ -3,7 +3,7 @@ name = "agentpost-desktop"
 version = "0.2.0"
 description = "AgentPost Desktop — Self-hosted, MCP-first video scheduler and uploader"
 authors = ["Camilo Muñoz"]
-license = "MIT"
+license = "AGPL-3.0-only"
 edition = "2021"
 
 [lib]
