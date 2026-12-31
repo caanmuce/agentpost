@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
+import shutil
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, sessionmaker
 
 from agentpost.core.errors import ConflictError, NotFoundError, ValidationError
@@ -14,6 +17,8 @@ from agentpost.core.validation import (
     validate_publication_metadata,
 )
 from agentpost.db.models import Channel, Publication, utc_now
+
+logger = logging.getLogger(__name__)
 
 PlatformName = Literal["youtube", "tiktok"]
 AdapterMode = Literal["api", "playwright"]
@@ -25,6 +30,9 @@ MUTABLE_STATUSES = frozenset(
     {"draft", "scheduled", "queued", "failed", "paused_quota", "needs_review"}
 )
 RETRYABLE_STATUSES = frozenset({"failed", "needs_review", "paused_quota"})
+CHANNEL_DELETE_BLOCKING_STATUSES = frozenset(
+    {"uploading", "scheduled", "scheduled_remote", "needs_review", "paused_quota"}
+)
 
 
 class PublicationCreate(BaseModel):
@@ -120,6 +128,93 @@ class PublicationService:
             if ch is None:
                 raise NotFoundError(f"Channel {slug!r} not found")
             return ch
+
+    def delete_channel(
+        self,
+        slug: str,
+        *,
+        credentials_dir: Path | None = None,
+        profiles_dir: Path | None = None,
+    ) -> None:
+        """Delete a channel when no active/in-flight/pending publications exist.
+
+        Historical ``published``, ``draft``, ``canceled``, and ``failed`` publications
+        for this channel are cascade-deleted via the ``ON DELETE CASCADE`` foreign key
+        on ``publications.channel_id``. Active or unresolved publications
+        (``uploading``, ``scheduled``, ``scheduled_remote``, ``needs_review``,
+        ``paused_quota``) block deletion with ``ConflictError``.
+
+        On-disk artifacts are cleaned up safely after DB commit: ``profiles/<slug>/``
+        is removed (logging a warning if locked on disk), and
+        ``credentials/<credentials_ref>`` is unlinked only if no other channel shares
+        the same ``credentials_ref``. Both paths are validated with
+        ``resolve().is_relative_to(...)`` to prevent traversal outside their roots.
+        """
+        with self._session_factory() as db:
+            ch = db.scalar(select(Channel).where(Channel.slug == slug))
+            if ch is None:
+                raise NotFoundError(f"Channel {slug!r} not found")
+
+            blocking_rows = list(
+                db.scalars(
+                    select(Publication.status).where(
+                        Publication.channel_id == ch.id,
+                        Publication.status.in_(CHANNEL_DELETE_BLOCKING_STATUSES),
+                    )
+                ).all()
+            )
+            if blocking_rows:
+                statuses = ", ".join(sorted(set(blocking_rows)))
+                raise ConflictError(
+                    f"Cannot delete channel {slug!r}: has active or unresolved publications "
+                    f"in status ({statuses}). Cancel or resolve them first."
+                )
+
+            cred_ref = (ch.credentials_ref or "").strip()
+            other_sharing_count = 0
+            if cred_ref:
+                other_sharing_count = int(
+                    db.scalar(
+                        select(func.count(Channel.id)).where(
+                            Channel.id != ch.id,
+                            Channel.credentials_ref == cred_ref,
+                        )
+                    )
+                    or 0
+                )
+
+            db.delete(ch)
+            db.commit()
+
+        if profiles_dir is not None:
+            prof_root = profiles_dir.expanduser().resolve()
+            prof_target = (prof_root / slug).resolve()
+            if prof_target != prof_root and prof_target.is_relative_to(prof_root):
+                if prof_target.exists():
+                    try:
+                        shutil.rmtree(prof_target)
+                    except OSError as exc:
+                        logger.warning(
+                            "Failed to remove profile directory %s for deleted channel %s: %s",
+                            prof_target,
+                            slug,
+                            exc,
+                        )
+
+        if credentials_dir is not None and cred_ref and other_sharing_count == 0:
+            cred_root = credentials_dir.expanduser().resolve()
+            cred_target = (cred_root / cred_ref).resolve()
+            if cred_target != cred_root and cred_target.is_relative_to(cred_root):
+                if cred_target.is_file():
+                    try:
+                        cred_target.unlink()
+                    except OSError as exc:
+                        logger.warning(
+                            "Failed to remove credentials file %s for deleted channel %s: %s",
+                            cred_target,
+                            slug,
+                            exc,
+                        )
 
     def schedule_publication(self, data: PublicationCreate) -> Publication:
         errors = validate_publication_metadata(data)
