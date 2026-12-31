@@ -149,3 +149,146 @@ def test_visual_import_dry_run_and_commit_cleans_temp_file(tmp_path):
         pubs = svc.list_publications()
         assert len(pubs) == 1
         assert pubs[0].title == "Imported From Web UI"
+
+
+def test_channel_add_tiktok_auth_and_guarded_delete_via_ui(tmp_path):
+    settings = Settings(data_dir=tmp_path / "ui_ch", api_token=None)
+    app = create_app(settings, start_worker=False)
+
+    with TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False) as client:
+        r_add = client.post(
+            "/channels/add",
+            data={
+                "slug": "tt-creator",
+                "platform": "tiktok",
+                "adapter_mode": "api",
+                "display_name": "Creator TikTok",
+                "publish_mode": "inbox",
+            },
+        )
+        assert r_add.status_code == 303
+
+        r_auth = client.post(
+            "/channels/tt-creator/auth/tiktok",
+            data={"access_token": "SYNTH_TT_SECRET_999"},
+        )
+        assert r_auth.status_code == 303
+        cred_file = settings.credentials_dir / "tt-creator.json"
+        assert cred_file.is_file()
+
+        page = client.get("/channels")
+        assert page.status_code == 200
+        assert "SYNTH_TT_SECRET_999" not in page.text
+        assert "Connected" in page.text
+
+        r_del = client.post("/channels/tt-creator/delete")
+        assert r_del.status_code == 303
+        assert not cred_file.exists()
+
+
+def test_local_only_auth_endpoints_return_400_when_remote_and_docker_uploads_work(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("AGENTPOST_MODE", "docker")
+    settings = Settings(data_dir=tmp_path / "ui_docker", host="0.0.0.0", api_token="DOCKER_TOK")
+    settings.ensure_dirs()
+    engine = create_db_engine(settings.database_url)
+    init_db(engine)
+    sf = make_session_factory(engine)
+    PublicationService(sf).create_channel(
+        slug="yt-docker",
+        platform="youtube",
+        adapter_mode="api",
+        display_name="YT Docker",
+        credentials_ref="yt-docker.json",
+    )
+    app = create_app(settings, start_worker=False)
+    headers = {"Authorization": "Bearer DOCKER_TOK"}
+
+    with TestClient(
+        app, base_url="http://127.0.0.1:8765", follow_redirects=False
+    ) as client:
+        r_pw = client.post("/channels/yt-docker/auth/playwright", headers=headers)
+        assert r_pw.status_code == 400
+        assert client.post("/setup/playwright-install", headers=headers).status_code == 400
+
+        # Invalid JSON / missing fields rejected with 400
+        bad_tok = client.post(
+            "/channels/yt-docker/auth/youtube-token",
+            headers=headers,
+            files={"token_file": ("bad.json", b'{"foo":"bar"}', "application/json")},
+        )
+        assert bad_tok.status_code == 400
+
+        # Valid YouTube token.json upload succeeds and writes credentials
+        valid_tok_bytes = json.dumps(
+            {
+                "token": "SYNTH_ACCESS",
+                "refresh_token": "SYNTH_REFRESH",
+                "client_id": "synth-client",
+                "client_secret": "synth-secret",
+            }
+        ).encode("utf-8")
+        ok_tok = client.post(
+            "/channels/yt-docker/auth/youtube-token",
+            headers=headers,
+            files={"token_file": ("token.json", valid_tok_bytes, "application/json")},
+        )
+        assert ok_tok.status_code == 303
+        assert (settings.credentials_dir / "yt-docker.json").is_file()
+
+        # Service Account Drive upload succeeds and reminds user to share folder with client_email
+        sa_bytes = json.dumps(
+            {
+                "type": "service_account",
+                "client_email": "bot@synthetic-project.iam.gserviceaccount.com",
+                "private_key": "-----BEGIN PRIVATE KEY-----\nSYNTH\n-----END PRIVATE KEY-----\n",
+            }
+        ).encode("utf-8")
+        ok_drive = client.post(
+            "/auth/drive",
+            headers=headers,
+            files={"credentials_file": ("sa.json", sa_bytes, "application/json")},
+        )
+        assert ok_drive.status_code == 303
+        assert "bot%40synthetic-project.iam.gserviceaccount.com" in ok_drive.headers["location"]
+        assert (settings.credentials_dir / "gdrive_service_account.json").is_file()
+
+
+def test_mcp_snippets_adapt_for_desktop_ephemeral_mount_and_non_default_port(tmp_path, monkeypatch):
+    # 1. Fixed desktop sidecar path
+    monkeypatch.setenv("AGENTPOST_SIDECAR_PATH", "/opt/agentpost/agentpost-sidecar")
+    settings1 = Settings(data_dir=tmp_path / "mcp_fixed", port=8765, api_token=None)
+    app1 = create_app(settings1, start_worker=False, desktop_mode=True)
+    with TestClient(app1, base_url="http://127.0.0.1:8765") as client:
+        html = client.get("/channels").text
+        assert "/opt/agentpost/agentpost-sidecar" in html
+
+    # 2. Ephemeral AppImage mount + non-default port 54321
+    monkeypatch.setenv(
+        "AGENTPOST_SIDECAR_PATH", "/tmp/.mount_AgentPost123/usr/bin/agentpost-sidecar"
+    )
+    settings2 = Settings(data_dir=tmp_path / "mcp_ephem", port=54321, api_token=None)
+    app2 = create_app(settings2, start_worker=False, desktop_mode=True)
+    with TestClient(app2, base_url="http://127.0.0.1:54321") as client:
+        html = client.get("/channels").text
+        assert "http://127.0.0.1:54321/mcp" in html
+        assert "ephemeral" in html.lower() or "appimage" in html.lower()
+        assert "54321" in html
+
+
+def test_preferences_form_updates_sqlite_timezone_and_headless(tmp_path, monkeypatch):
+    monkeypatch.delenv("AGENTPOST_TIMEZONE", raising=False)
+    settings = Settings(data_dir=tmp_path / "ui_prefs", api_token=None)
+    app = create_app(settings, start_worker=False)
+
+    with TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False) as client:
+        res = client.post(
+            "/settings/preferences",
+            data={"timezone": "Europe/Madrid", "playwright_headless": "1"},
+        )
+        assert res.status_code == 303
+
+        page = client.get("/channels")
+        assert page.status_code == 200
+        assert "Europe/Madrid" in page.text
