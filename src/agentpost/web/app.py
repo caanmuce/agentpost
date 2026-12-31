@@ -3,9 +3,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -22,18 +21,29 @@ from agentpost.core.quota import QuotaTracker, utc_day_key
 from agentpost.core.validation import validate_publication_metadata
 from agentpost.db.engine import create_db_engine, init_db, make_session_factory
 from agentpost.mcp_server import _serialize_channel, _serialize_publication, create_mcp_server
+from agentpost.resources import get_templates_dir
 from agentpost.sources.registry import build_default_resolver
 from agentpost.web.auth import (
     SESSION_COOKIE_NAME,
+    SHUTDOWN_TOKEN_HEADER,
+    LocalhostSecurityMiddleware,
     TokenAuthMiddleware,
+    is_loopback_host,
     make_session_cookie_value,
+    verify_shutdown_token,
 )
+from agentpost.web.jobs import AuthJobRegistry
 from agentpost.worker.runner import WorkerRunner
 
-TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
-
-def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
+def create_app(
+    settings: Settings,
+    *,
+    start_worker: bool = True,
+    desktop_mode: bool = False,
+    shutdown_token: str | None = None,
+    on_shutdown_request: Callable[[], None] | None = None,
+) -> FastAPI:
     """Create the FastAPI application with Web UI, REST API, and /mcp mount."""
     settings.ensure_dirs()
     engine = create_db_engine(settings.database_url)
@@ -52,6 +62,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         quota_tracker,
         stale_upload_timeout_seconds=settings.stale_upload_timeout_seconds,
     )
+    auth_jobs = AuthJobRegistry()
 
     mcp_server = create_mcp_server(settings)
     mcp_http_app = mcp_server.streamable_http_app(
@@ -89,8 +100,13 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
                         await worker_task
 
     app = FastAPI(title="AgentPost", version="0.1.0", lifespan=lifespan)
+    app.state.auth_jobs = auth_jobs
+    localhost_guard_enabled = (not settings.api_token) and (
+        desktop_mode or is_loopback_host(settings.host)
+    )
+    app.add_middleware(LocalhostSecurityMiddleware, enabled=localhost_guard_enabled)
     app.add_middleware(TokenAuthMiddleware, api_token=settings.api_token)
-    templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+    templates = Jinja2Templates(directory=str(get_templates_dir()))
 
     def _base_ctx(request: Request, active_nav: str) -> dict[str, Any]:
         return {
@@ -99,6 +115,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
             "timezone": settings.timezone,
             "auth_enabled": bool(settings.api_token),
             "license_status": license_service.get_status(),
+            "desktop_mode": desktop_mode,
         }
 
     # --- Health & Auth ---
@@ -106,6 +123,17 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    if desktop_mode:
+
+        @app.post("/api/desktop/shutdown")
+        def desktop_shutdown(request: Request) -> JSONResponse:
+            provided = request.headers.get(SHUTDOWN_TOKEN_HEADER)
+            if not verify_shutdown_token(provided, shutdown_token):
+                raise HTTPException(status_code=401, detail="Invalid desktop shutdown token")
+            if on_shutdown_request is not None:
+                on_shutdown_request()
+            return JSONResponse({"status": "shutting_down"})
 
     @app.get("/login", response_class=HTMLResponse)
     def login_page(request: Request) -> HTMLResponse:
