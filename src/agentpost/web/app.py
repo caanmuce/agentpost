@@ -3,20 +3,25 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import tempfile
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from agentpost.adapters.registry import build_default_adapter_registry
 from agentpost.config import Settings
 from agentpost.core.errors import AgentPostError, ConflictError, NotFoundError, ValidationError
+from agentpost.core.importers import ScheduleImporter, normalize_slug
 from agentpost.core.license import LicenseService
-from agentpost.core.publications import PublicationService, PublicationUpdate
+from agentpost.core.preferences import PreferencesService
+from agentpost.core.publications import PublicationCreate, PublicationService, PublicationUpdate
 from agentpost.core.quota import QuotaTracker, utc_day_key
 from agentpost.core.validation import validate_publication_metadata
 from agentpost.db.engine import create_db_engine, init_db, make_session_factory
@@ -53,6 +58,8 @@ def create_app(
     pub_service = PublicationService(session_factory)
     quota_tracker = QuotaTracker(session_factory)
     license_service = LicenseService(settings, session_factory)
+    prefs_service = PreferencesService(settings, session_factory)
+    importer = ScheduleImporter(pub_service)
     resolver = build_default_resolver(settings)
     adapters = build_default_adapter_registry(settings)
     worker = WorkerRunner(
@@ -109,10 +116,12 @@ def create_app(
     templates = Jinja2Templates(directory=str(get_templates_dir()))
 
     def _base_ctx(request: Request, active_nav: str) -> dict[str, Any]:
+        eff_prefs = prefs_service.get_effective()
         return {
             "request": request,
             "active_nav": active_nav,
-            "timezone": settings.timezone,
+            "timezone": eff_prefs.timezone,
+            "prefs": eff_prefs,
             "auth_enabled": bool(settings.api_token),
             "license_status": license_service.get_status(),
             "desktop_mode": desktop_mode,
@@ -175,8 +184,11 @@ def create_app(
         request: Request,
         status: str | None = None,
         channel: str | None = None,
+        msg: str | None = None,
     ) -> HTMLResponse:
-        tz = ZoneInfo(settings.timezone)
+        ctx = _base_ctx(request, "calendar")
+        tz = ZoneInfo(ctx["timezone"])
+        all_pubs = pub_service.list_publications()
         pubs = pub_service.list_publications(
             status=status or None,
             channel_slug=channel or None,
@@ -193,16 +205,230 @@ def create_app(
                 }
             )
         channels = pub_service.list_channels()
+        worker_stats = {
+            "queued": sum(1 for p in all_pubs if p.status == "scheduled"),
+            "attention": sum(
+                1 for p in all_pubs if p.status in {"failed", "needs_review", "paused_quota"}
+            ),
+            "published": sum(
+                1 for p in all_pubs if p.status in {"scheduled_remote", "published"}
+            ),
+        }
         return templates.TemplateResponse(
             request,
             "calendar.html",
             {
-                **_base_ctx(request, "calendar"),
+                **ctx,
                 "rows": rows,
                 "channels": channels,
                 "selected_status": status or "",
                 "selected_channel": channel or "",
+                "worker_stats": worker_stats,
+                "message": msg,
             },
+        )
+
+    @app.post("/worker/run-now")
+    def worker_run_now_form(dry_run: str = Form("0")):
+        is_dry = dry_run.strip().lower() in {"1", "true", "yes"}
+        summary = worker.run_once(dry_run=is_dry)
+        label = "Dry-Run" if is_dry else "Worker"
+        text = (
+            f"{label}: processed={summary.processed}, succeeded={summary.succeeded}, "
+            f"failed={summary.failed}, skipped_quota={summary.skipped_quota}, "
+            f"promoted={summary.promoted_published}"
+        )
+        return RedirectResponse(url=f"/?msg={quote_plus(text)}", status_code=303)
+
+    @app.post("/api/worker/run-now")
+    def api_worker_run_now(dry_run: bool = False) -> dict[str, int]:
+        summary = worker.run_once(dry_run=dry_run)
+        return {
+            "processed": summary.processed,
+            "succeeded": summary.succeeded,
+            "failed": summary.failed,
+            "skipped_quota": summary.skipped_quota,
+            "promoted_published": summary.promoted_published,
+            "recovered_stale_uploading": summary.recovered_stale_uploading,
+        }
+
+    @app.get("/publications/new", response_class=HTMLResponse)
+    def publication_new_form(request: Request) -> HTMLResponse:
+        ctx = _base_ctx(request, "new")
+        channels = pub_service.list_channels()
+        return templates.TemplateResponse(
+            request,
+            "publication_new.html",
+            {**ctx, "channels": channels, "error": None, "form": {}},
+        )
+
+    @app.post("/publications/new")
+    def publication_new_submit(
+        request: Request,
+        channel_slug: str = Form(...),
+        content_type: str = Form(...),
+        title: str = Form(...),
+        description: str = Form(""),
+        scheduled_local: str = Form(...),
+        tags: str = Form(""),
+        hashtags: str = Form(""),
+        video_source: str = Form(""),
+        thumbnail_source: str = Form(""),
+        subtitle_source: str = Form(""),
+        privacy: str = Form("public"),
+        language: str = Form("es"),
+        status: str = Form("scheduled"),
+        synthetic_content: str = Form(""),
+        made_for_kids: str = Form(""),
+        idempotency_key: str = Form(""),
+    ):
+        ctx = _base_ctx(request, "new")
+        tz_name = ctx["timezone"]
+        form_vals = {
+            "channel_slug": channel_slug,
+            "content_type": content_type,
+            "title": title,
+            "description": description,
+            "scheduled_local": scheduled_local,
+            "tags": tags,
+            "hashtags": hashtags,
+            "video_source": video_source,
+            "thumbnail_source": thumbnail_source,
+            "subtitle_source": subtitle_source,
+            "privacy": privacy,
+            "language": language,
+            "status": status,
+        }
+        try:
+            tz = ZoneInfo(tz_name)
+            sched_utc = datetime.fromisoformat(scheduled_local).replace(tzinfo=tz).astimezone(UTC)
+            tag_list = [t.strip() for t in tags.replace(";", ",").split(",") if t.strip()]
+            hash_list = [h.strip() for h in hashtags.replace(",", " ").split() if h.strip()]
+            sub_uri = subtitle_source.strip()
+            subtitles = (
+                [{"source": sub_uri, "language": language or "es", "name": "Subtitles"}]
+                if sub_uri
+                else []
+            )
+            key = idempotency_key.strip() or (
+                f"{sched_utc.date().isoformat()}:{channel_slug}:{content_type}:"
+                f"{normalize_slug(title)[:40]}"
+            )
+            pub = pub_service.schedule_publication(
+                PublicationCreate(
+                    idempotency_key=key,
+                    channel_slug=channel_slug,
+                    content_type=content_type,  # type: ignore[arg-type]
+                    scheduled_at=sched_utc,
+                    timezone=tz_name,
+                    title=title,
+                    description=description,
+                    tags=tag_list,
+                    hashtags=hash_list,
+                    video_source=video_source.strip(),
+                    thumbnail_source=thumbnail_source.strip() or None,
+                    subtitles=subtitles,
+                    privacy=privacy,  # type: ignore[arg-type]
+                    language=language or "es",
+                    synthetic_content=synthetic_content.lower() in {"1", "true", "on", "yes"},
+                    made_for_kids=made_for_kids.lower() in {"1", "true", "on", "yes"},
+                    status=status,  # type: ignore[arg-type]
+                )
+            )
+            return RedirectResponse(url=f"/publications/{pub.id}?msg=Created", status_code=303)
+        except (AgentPostError, ValueError) as exc:
+            return templates.TemplateResponse(
+                request,
+                "publication_new.html",
+                {
+                    **ctx,
+                    "channels": pub_service.list_channels(),
+                    "error": str(exc),
+                    "form": form_vals,
+                },
+                status_code=400,
+            )
+
+    @app.get("/import", response_class=HTMLResponse)
+    def import_page(request: Request) -> HTMLResponse:
+        ctx = _base_ctx(request, "import")
+        return templates.TemplateResponse(
+            request,
+            "import.html",
+            {
+                **ctx,
+                "channels": pub_service.list_channels(),
+                "report": None,
+                "mode_label": None,
+                "error": None,
+            },
+        )
+
+    @app.post("/import", response_class=HTMLResponse)
+    async def import_submit(
+        request: Request,
+        schedule_file: UploadFile = File(...),
+        fmt: str = Form("auto"),
+        mode: str = Form("dry_run"),
+        year: str = Form(""),
+        youtube_channel: str = Form(""),
+        tiktok_channel: str = Form(""),
+        assets_dir: str = Form(""),
+    ) -> HTMLResponse:
+        ctx = _base_ctx(request, "import")
+        is_dry = mode != "commit"
+        raw_bytes = await schedule_file.read()
+        if len(raw_bytes) > 5 * 1024 * 1024:
+            return templates.TemplateResponse(
+                request,
+                "import.html",
+                {
+                    **ctx,
+                    "channels": pub_service.list_channels(),
+                    "report": None,
+                    "mode_label": None,
+                    "error": "Schedule file exceeds 5 MB limit.",
+                },
+                status_code=400,
+            )
+
+        suffix = Path(schedule_file.filename or "schedule.json").suffix.lower() or ".json"
+        opts: dict[str, Any] = {"timezone": ctx["timezone"]}
+        if year.strip():
+            opts["year"] = int(year.strip())
+        if youtube_channel.strip():
+            opts["youtube_channel"] = youtube_channel.strip()
+        if tiktok_channel.strip():
+            opts["tiktok_channel"] = tiktok_channel.strip()
+        if assets_dir.strip():
+            opts["assets_dir"] = assets_dir.strip()
+
+        report = None
+        error_msg = None
+        with tempfile.TemporaryDirectory(prefix="agentpost_import_") as tmp_dir:
+            tmp_path = Path(tmp_dir) / f"upload{suffix}"
+            tmp_path.write_bytes(raw_bytes)
+            try:
+                report = importer.import_file(
+                    tmp_path,
+                    fmt=fmt,  # type: ignore[arg-type]
+                    dry_run=is_dry,
+                    **opts,
+                )
+            except (AgentPostError, ValueError) as exc:
+                error_msg = str(exc)
+
+        return templates.TemplateResponse(
+            request,
+            "import.html",
+            {
+                **ctx,
+                "channels": pub_service.list_channels(),
+                "report": report,
+                "mode_label": "Dry-Run Preview" if is_dry else "Committed",
+                "error": error_msg,
+            },
+            status_code=400 if error_msg else 200,
         )
 
     @app.get("/publications/{pub_id}", response_class=HTMLResponse)

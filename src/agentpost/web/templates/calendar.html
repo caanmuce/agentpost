@@ -1,6 +1,55 @@
 {% extends "base.html" %}
 {% block title %}Calendar & Queue · AgentPost{% endblock %}
 {% block content %}
+{% if message %}
+  <div class="alert">{{ message }}</div>
+{% endif %}
+
+{% if channels|length == 0 %}
+<div class="card" style="border-color: rgba(99, 102, 241, 0.45); background: linear-gradient(135deg, rgba(99,102,241,0.12), rgba(20,24,32,0.95));">
+  <h2 style="margin-bottom:0.35rem;">Get Started with AgentPost</h2>
+  <p class="muted" style="margin-top:0;">No terminal needed — schedule unlimited YouTube &amp; TikTok videos in 3 quick steps:</p>
+  <ol style="margin:0.75rem 0 1rem; padding-left:1.25rem; display:grid; gap:0.4rem;">
+    <li><strong>Add your first channel</strong> (YouTube or TikTok — choose <em>Playwright</em> mode to start immediately without API audits).</li>
+    <li><strong>Connect your account</strong> with one click on the <a href="/channels">Channels &amp; MCP</a> page.</li>
+    <li><strong>Schedule a video</strong> via <a href="/publications/new">+ New Publication</a> or bulk-import a calendar via <a href="/import">Import Schedule</a>.</li>
+  </ol>
+  <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
+    <a class="btn" href="/channels">Add Your First Channel &rarr;</a>
+    <a class="btn btn-secondary" href="/import">Import Existing Schedule</a>
+  </div>
+</div>
+{% endif %}
+
+<div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+  <div style="display:flex; gap:1.25rem; flex-wrap:wrap; align-items:center;">
+    <div>
+      <div class="muted" style="font-size:0.75rem; text-transform:uppercase;">Queued</div>
+      <div style="font-size:1.25rem; font-weight:700;">{{ worker_stats.queued }}</div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:0.75rem; text-transform:uppercase;">Published / Remote</div>
+      <div style="font-size:1.25rem; font-weight:700; color:var(--green);">{{ worker_stats.published }}</div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:0.75rem; text-transform:uppercase;">Needs Attention</div>
+      <div style="font-size:1.25rem; font-weight:700; color:{% if worker_stats.attention %}var(--red){% else %}var(--muted){% endif %};">{{ worker_stats.attention }}</div>
+    </div>
+  </div>
+  <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+    <form method="post" action="/worker/run-now" style="margin:0;">
+      <input type="hidden" name="dry_run" value="0" />
+      <button type="submit">Run Queue Now</button>
+    </form>
+    <form method="post" action="/worker/run-now" style="margin:0;">
+      <input type="hidden" name="dry_run" value="1" />
+      <button type="submit" class="btn-secondary">Dry-Run Queue</button>
+    </form>
+    <a class="btn btn-secondary" href="/publications/new">+ New Publication</a>
+    <a class="btn btn-secondary" href="/import">Import</a>
+  </div>
+</div>
+
 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1.25rem;">
   <div>
     <h1 style="margin-bottom:0.2rem;">Calendar &amp; Queue</h1>
@@ -50,7 +99,7 @@
       {% else %}
       <tr>
         <td colspan="7" class="muted" style="text-align:center; padding:2rem;">
-          No publications yet. Import a schedule via CLI or connect your coding agent via MCP.
+          No publications yet. Click <a href="/publications/new">+ New Publication</a>, <a href="/import">Import Schedule</a>, or connect your coding agent via MCP.
         </td>
       </tr>
       {% endfor %}
