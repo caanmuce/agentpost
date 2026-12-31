@@ -4,6 +4,21 @@
 
 Built for creators who publish frequently without monthly SaaS post caps and want either a **zero-terminal Desktop App** or coding agents (**Antigravity**, **Claude Code**, **Claude Desktop**, **OpenAI Codex**) managing their publishing calendar directly via **MCP**.
 
+![AgentPost Demo](docs/assets/agentpost-demo.gif)
+
+<details>
+<summary><strong>More screenshots (Calendar, New Publication, Channels &amp; MCP)</strong></summary>
+
+| Calendar &amp; Queue | Schedule New Publication |
+| --- | --- |
+| ![Calendar and Queue](docs/assets/calendar.png) | ![New Publication](docs/assets/schedule-new.png) |
+
+**Channels, Connections &amp; Quota**
+
+![Channels and MCP](docs/assets/channels-mcp.png)
+
+</details>
+
 ## Highlights
 
 - **Desktop App (Windows, macOS, Linux)** — Native Tauri v2 app with system tray background scheduling, native OS file pickers, visual channel & login management, and zero Python setup required.
