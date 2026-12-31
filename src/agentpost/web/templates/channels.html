@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Channels & MCP · AgentPost{% endblock %}
+{% block content %}
+<h1>Channels &amp; Daily Quota</h1>
+<p class="muted">Quota ledger for UTC day <code>{{ day_utc }}</code>. Credentials are stored locally and never exposed.</p>
+
+{% if message %}
+  <div class="alert">{{ message }}</div>
+{% endif %}
+
+<div class="card" style="padding:0; overflow-x:auto;">
+  <table>
+    <thead>
+      <tr>
+        <th>Slug</th>
+        <th>Platform</th>
+        <th>Adapter</th>
+        <th>Display Name</th>
+        <th>Quota Used / Limit</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ch in channels %}
+      <tr>
+        <td><code>{{ ch.slug }}</code></td>
+        <td>{{ ch.platform }}</td>
+        <td><code>{{ ch.adapter_mode }}</code></td>
+        <td>{{ ch.display_name }}</td>
+        <td>
+          {% if ch.daily_quota_limit %}
+            {{ ch.quota_used_today }} / {{ ch.daily_quota_limit }} units
+          {% else %}
+            Unlimited
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="5" class="muted" style="text-align:center; padding:1.5rem;">
+          No channels registered. Run <code>agentpost channel add ...</code> in your terminal.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>MCP Configuration Snippets</h2>
+  <p class="muted">Connect your coding agent to AgentPost via stdio (local) or Streamable HTTP (<code>http://{{ host }}:{{ port }}/mcp</code>).</p>
+
+  <h3>Antigravity</h3>
+  <pre>{
+  "mcpServers": {
+    "agentpost": {
+      "command": "agentpost",
+      "args": ["mcp"]
+    }
+  }
+}</pre>
+
+  <h3>Claude Code</h3>
+  <pre>claude mcp add agentpost -- agentpost mcp</pre>
+
+  <h3>OpenAI Codex</h3>
+  <pre>[mcp_servers.agentpost]
+command = "agentpost"
+args = ["mcp"]</pre>
+</div>
+
+<div class="card" id="supporter">
+  <h2>Supporter License (Optional)</h2>
+  <p class="muted">
+    Current tier: <strong>{{ license_status.tier }}</strong> — {{ license_status.message }}
+  </p>
+  <form method="post" action="/settings/license" style="display:flex; gap:0.75rem; max-width:520px;">
+    <input type="text" name="license_key" placeholder="Optional Supporter license key" />
+    <button type="submit" class="btn-secondary">Save Key</button>
+  </form>
+</div>
+{% endblock %}

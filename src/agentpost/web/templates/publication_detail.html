@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}{{ pub.title }} · AgentPost{% endblock %}
+{% block content %}
+<div style="margin-bottom:1rem;">
+  <a href="/">&larr; Back to Calendar</a>
+</div>
+
+{% if message %}
+  <div class="alert">{{ message }}</div>
+{% endif %}
+
+{% if validation_errors is not none %}
+  <div class="card">
+    <h3>Validation Results</h3>
+    {% if validation_errors %}
+      <ul>
+        {% for err in validation_errors %}
+          <li style="color:#fca5a5;">{{ err }}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div style="color:#86efac;">All metadata and asset checks passed.</div>
+    {% endif %}
+  </div>
+{% endif %}
+
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
+    <div>
+      <h1 style="margin-bottom:0.25rem;">{{ pub.title }}</h1>
+      <div class="muted">
+        Key: <code>{{ pub.idempotency_key }}</code> · Type: <code>{{ pub.content_type }}</code> ·
+        Status: <span class="pill pill-{{ pub.status }}">{{ pub.status }}</span>
+      </div>
+    </div>
+    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+      <form method="post" action="/publications/{{ pub.id }}/validate" style="margin:0;">
+        <button type="submit" class="btn-secondary">Validate</button>
+      </form>
+      {% if pub.status in ["failed", "needs_review", "paused_quota"] %}
+      <form method="post" action="/publications/{{ pub.id }}/retry" style="margin:0;">
+        <button type="submit">Retry</button>
+      </form>
+      {% endif %}
+      {% if pub.status not in ["uploading", "scheduled_remote", "published", "canceled"] %}
+      <form method="post" action="/publications/{{ pub.id }}/cancel" style="margin:0;">
+        <button type="submit" class="btn-danger">Cancel</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <form method="post" action="/publications/{{ pub.id }}/update" style="display:grid; gap:0.85rem;">
+    <div>
+      <label class="muted">Title</label>
+      <input type="text" name="title" value="{{ pub.title }}" required />
+    </div>
+    <div>
+      <label class="muted">Scheduled Time ({{ pub.timezone }})</label>
+      <input type="datetime-local" name="scheduled_local" value="{{ local_iso }}" required />
+    </div>
+    <div>
+      <label class="muted">Description</label>
+      <textarea name="description" rows="6">{{ pub.description }}</textarea>
+    </div>
+    <div class="muted">
+      Video: <code>{{ pub.video_source or "(none)" }}</code> ·
+      Remote ID: <code>{{ pub.remote_video_id or "(not uploaded)" }}</code> ·
+      Steps: <code>{{ pub.steps_completed }}</code>
+    </div>
+    {% if pub.last_error %}
+      <div style="color:#fca5a5;">Last error: {{ pub.last_error }}</div>
+    {% endif %}
+    <div>
+      <button type="submit">Save Changes</button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Upload Runs</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Started (UTC)</th>
+        <th>Adapter</th>
+        <th>Outcome</th>
+        <th>Steps</th>
+        <th>Quota</th>
+        <th>Error</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in pub.upload_runs %}
+      <tr>
+        <td>{{ run.started_at.isoformat() }}</td>
+        <td><code>{{ run.adapter }}</code></td>
+        <td>{{ run.outcome }}</td>
+        <td><code>{{ run.steps_completed }}</code></td>
+        <td>{{ run.quota_cost }}</td>
+        <td class="muted">{{ run.error_message or "" }}</td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="6" class="muted">No upload runs recorded yet.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
