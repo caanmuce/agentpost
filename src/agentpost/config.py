@@ -123,6 +123,7 @@ class Settings(BaseSettings):
         self.credentials_dir.mkdir(parents=True, exist_ok=True)
         self.profiles_dir.mkdir(parents=True, exist_ok=True)
         if os.name == "posix":
+            self.data_dir.chmod(0o700)
             self.credentials_dir.chmod(0o700)
             self.profiles_dir.chmod(0o700)
 

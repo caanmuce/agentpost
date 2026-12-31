@@ -357,6 +357,11 @@ def cmd_mcp() -> None:
 def cmd_serve(
     host: str | None = typer.Option(None, "--host"),
     port: int | None = typer.Option(None, "--port"),
+    desktop: bool = typer.Option(
+        False,
+        "--desktop",
+        help="Run in desktop sidecar mode (auto-migrates DB and enables token-guarded shutdown)",
+    ),
     allow_insecure_remote: bool = typer.Option(
         False,
         "--allow-insecure-remote",
@@ -366,11 +371,13 @@ def cmd_serve(
     """Start the FastAPI Web UI, /mcp HTTP endpoint, and background worker."""
     import uvicorn
 
+    from agentpost.db.engine import run_migrations
     from agentpost.web.app import create_app
     from agentpost.web.auth import validate_bind_security
 
     cfg = get_settings()
-    bind_host = host or cfg.host
+    is_desktop = desktop or os.environ.get("AGENTPOST_DESKTOP_MODE", "").strip() in {"1", "true"}
+    bind_host = host or ("127.0.0.1" if is_desktop else cfg.host)
     bind_port = port or cfg.port
     try:
         validate_bind_security(
@@ -380,5 +387,26 @@ def cmd_serve(
         console.print(f"[red]Security error:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
-    web_app = create_app(cfg, start_worker=True)
-    uvicorn.run(web_app, host=bind_host, port=bind_port)
+    cfg.ensure_dirs()
+    if is_desktop:
+        run_migrations(cfg.database_url)
+
+    shutdown_token = os.environ.get("AGENTPOST_DESKTOP_SHUTDOWN_TOKEN", "").strip() or None
+    server_holder: dict[str, uvicorn.Server] = {}
+
+    def _trigger_shutdown() -> None:
+        srv = server_holder.get("server")
+        if srv is not None:
+            srv.should_exit = True
+
+    web_app = create_app(
+        cfg,
+        start_worker=True,
+        desktop_mode=is_desktop,
+        shutdown_token=shutdown_token,
+        on_shutdown_request=_trigger_shutdown,
+    )
+    uv_config = uvicorn.Config(web_app, host=bind_host, port=bind_port)
+    server = uvicorn.Server(uv_config)
+    server_holder["server"] = server
+    server.run()

@@ -46,3 +46,24 @@ def make_session_factory(engine: Engine) -> sessionmaker[Session]:
 def init_db(engine: Engine) -> None:
     """Create all ORM tables if they do not exist."""
     Base.metadata.create_all(bind=engine)
+
+
+def run_migrations(database_url: str) -> None:
+    """Run Alembic migrations to head using explicit frozen-safe resource paths."""
+    from alembic import command
+    from alembic.config import Config
+
+    from agentpost.resources import get_alembic_ini_path, get_migrations_dir
+
+    prefix = "sqlite:///"
+    if database_url.startswith(prefix):
+        raw_path = database_url[len(prefix) :]
+        if raw_path and raw_path != ":memory:":
+            Path(raw_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+
+    ini_path = get_alembic_ini_path()
+    migrations_dir = get_migrations_dir()
+    cfg = Config(str(ini_path)) if ini_path.is_file() else Config()
+    cfg.set_main_option("script_location", str(migrations_dir))
+    cfg.set_main_option("sqlalchemy.url", database_url)
+    command.upgrade(cfg, "head")

@@ -24,6 +24,14 @@ from agentpost.sources.registry import build_default_resolver
 
 def configure_stdio_logging() -> None:
     """Route all Python logs, SQLAlchemy logs, and warnings to stderr so stdio stays clean."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
     root = logging.getLogger()
     for handler in list(root.handlers):
         if isinstance(handler, logging.StreamHandler) and handler.stream is sys.stdout:
