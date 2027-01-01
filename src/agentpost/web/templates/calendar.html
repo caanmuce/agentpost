@@ -1,255 +1,188 @@
 {% extends "base.html" %}
-{% block title %}Calendar & Queue · AgentPost{% endblock %}
-{% block header_title %}Calendar &amp; Queue{% endblock %}
-{% block header_subtitle %}
-  <span class="topbar-subtitle tabular">{{ timezone }} · {{ rows|length }} item{% if rows|length != 1 %}s{% endif %}</span>
+{% block title %}Calendar · AgentPost{% endblock %}
+{% block header_title %}{{ calendar_grid.month_label }}{% endblock %}
+{% block header_meta %}
+  <span class="topbar-meta mono tabular">{{ timezone }}</span>
 {% endblock %}
 {% block header_actions %}
-  <div class="segmented" role="group" aria-label="Calendar layout">
-    <button type="button" class="segmented-btn is-active" data-cal-view="grid" aria-pressed="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3" y="3" width="7" height="7" rx="1" />
-        <rect x="14" y="3" width="7" height="7" rx="1" />
-        <rect x="3" y="14" width="7" height="7" rx="1" />
-        <rect x="14" y="14" width="7" height="7" rx="1" />
-      </svg>
-      <span>Grid</span>
-    </button>
-    <button type="button" class="segmented-btn" data-cal-view="list" aria-pressed="false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <line x1="8" y1="6" x2="21" y2="6" />
-        <line x1="8" y1="12" x2="21" y2="12" />
-        <line x1="8" y1="18" x2="21" y2="18" />
-        <line x1="3" y1="6" x2="3.01" y2="6" />
-        <line x1="3" y1="12" x2="3.01" y2="12" />
-        <line x1="3" y1="18" x2="3.01" y2="18" />
-      </svg>
-      <span>List</span>
-    </button>
+  <a class="icon-btn icon-btn--bordered"
+     href="/?month={{ calendar_grid.prev_month }}{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}"
+     aria-label="Previous month">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polyline points="15 18 9 12 15 6" />
+    </svg>
+  </a>
+  <a class="btn btn-secondary btn-xs"
+     href="/?month={{ calendar_grid.today_month }}{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}">
+    Today
+  </a>
+  <a class="icon-btn icon-btn--bordered"
+     href="/?month={{ calendar_grid.next_month }}{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}"
+     aria-label="Next month">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polyline points="9 18 15 12 9 6" />
+    </svg>
+  </a>
+
+  <div class="segmented" role="group" aria-label="View mode">
+    <button type="button" class="seg-btn is-active" data-cal-view="grid" aria-pressed="true">Grid</button>
+    <button type="button" class="seg-btn" data-cal-view="list" aria-pressed="false">List</button>
   </div>
+
   <form method="post" action="/worker/run-now" style="margin:0;">
     <input type="hidden" name="dry_run" value="1" />
-    <button type="submit" class="btn-secondary btn-sm">Dry-Run</button>
+    <button type="submit" class="btn-secondary btn-xs">Dry-Run</button>
   </form>
   <form method="post" action="/worker/run-now" style="margin:0;">
     <input type="hidden" name="dry_run" value="0" />
-    <button type="submit" class="btn-primary btn-sm">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <polygon points="6 3 20 12 6 21 6 3" />
-      </svg>
-      <span>Run Queue Now</span>
-    </button>
+    <button type="submit" class="btn-primary btn-xs">Run Queue Now</button>
   </form>
 {% endblock %}
 
 {% block content %}
 {% if message %}
-  <div class="alert" role="status">
+  <div class="notice" role="status">
     <span>{{ message }}</span>
-    <a href="/" class="btn btn-ghost btn-sm">Dismiss</a>
+    <a href="/" class="muted-link" style="font-size:12px;">Dismiss</a>
   </div>
 {% endif %}
 
 {% if channels|length == 0 %}
-<div class="card" style="border-color: var(--accent-border); background: linear-gradient(135deg, rgba(99,102,241,0.11), var(--bg-surface) 60%);">
-  <div class="card-header" style="margin-bottom:8px;">
-    <div>
-      <h2 style="font-size:16px;">Get Started with AgentPost</h2>
-      <p class="muted" style="margin-top:2px;">Schedule unlimited YouTube &amp; TikTok videos locally — zero monthly caps.</p>
-    </div>
+  <div class="notice">
+    <span>
+      <strong>Get Started:</strong> Add a YouTube or TikTok channel on
+      <a href="/channels" class="text-link" style="text-decoration:underline;">Channels &amp; MCP</a>,
+      then schedule a video or <a href="/import" class="text-link" style="text-decoration:underline;">import a schedule</a>.
+    </span>
+    <a class="btn btn-primary btn-xs" href="/channels">Add channel</a>
   </div>
-  <ol style="margin:10px 0 14px; padding-left:20px; display:grid; gap:6px; color:var(--text-secondary); font-size:13px;">
-    <li><strong style="color:var(--text);">Add your first channel</strong> (YouTube or TikTok — choose <em>Playwright</em> mode to start immediately).</li>
-    <li><strong style="color:var(--text);">Connect your account</strong> in one click on <a class="link-accent" href="/channels">Channels &amp; MCP</a>.</li>
-    <li><strong style="color:var(--text);">Schedule or import</strong> via <a class="link-accent" href="/publications/new">New Publication</a> or <a class="link-accent" href="/import">Import Schedule</a>.</li>
-  </ol>
-  <div style="display:flex; gap:8px; flex-wrap:wrap;">
-    <a class="btn btn-primary" href="/channels">Add Your First Channel</a>
-    <a class="btn btn-secondary" href="/import">Import Existing Schedule</a>
-  </div>
-</div>
 {% endif %}
 
-<section class="kpi-grid" aria-label="Queue summary">
-  <div class="kpi-card">
-    <div class="kpi-label">
-      <span>Scheduled</span>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" />
-        <polyline points="12 7 12 12 15 15" />
-      </svg>
-    </div>
-    <div class="kpi-value kpi-value--blue">{{ worker_stats.queued }}</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-label">
-      <span>Published / Remote</span>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-        <polyline points="22 4 12 14.01 9 11.01" />
-      </svg>
-    </div>
-    <div class="kpi-value kpi-value--green">{{ worker_stats.published }}</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-label">
-      <span>Needs Review / Failed</span>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="10" />
-        <line x1="12" y1="8" x2="12" y2="12" />
-        <line x1="12" y1="16" x2="12.01" y2="16" />
-      </svg>
-    </div>
-    <div class="kpi-value {% if worker_stats.attention %}kpi-value--red{% endif %}">{{ worker_stats.attention }}</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-label">
-      <span>Active Channels</span>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-        <circle cx="9" cy="7" r="4" />
-        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-      </svg>
-    </div>
-    <div class="kpi-value">{{ worker_stats.active_channels }}</div>
-  </div>
-</section>
+<!-- Compact Interactive Status Summary Strip (replaces 4 KPI cards) -->
+<div class="summary-strip" role="navigation" aria-label="Queue status summary">
+  <a href="/?month={{ selected_month }}{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}"
+     class="summary-link {% if not selected_status %}is-active{% endif %}">
+    <span>All</span>
+    <span class="ink-3">({{ worker_stats.total }})</span>
+  </a>
+  <span class="summary-sep">&middot;</span>
+  <a href="/?month={{ selected_month }}&status=scheduled{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}"
+     class="summary-link {% if selected_status == 'scheduled' %}is-active{% endif %}">
+    <span>{{ worker_stats.queued }} scheduled</span>
+  </a>
+  <span class="summary-sep">&middot;</span>
+  <a href="/?month={{ selected_month }}&status=needs_review{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}"
+     class="summary-link {% if selected_status == 'needs_review' %}is-active{% endif %}">
+    <span {% if worker_stats.needs_review %}style="color:var(--st-review);"{% endif %}>{{ worker_stats.needs_review }} need review</span>
+  </a>
+  <span class="summary-sep">&middot;</span>
+  <a href="/?month={{ selected_month }}&status=published{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}"
+     class="summary-link {% if selected_status == 'published' %}is-active{% endif %}">
+    <span {% if worker_stats.published %}style="color:var(--st-published);"{% endif %}>{{ worker_stats.published }} published</span>
+  </a>
+  <span class="summary-sep">&middot;</span>
+  <a href="/?month={{ selected_month }}&status=failed{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}"
+     class="summary-link {% if selected_status == 'failed' %}is-active{% endif %}">
+    <span {% if worker_stats.failed %}style="color:var(--st-failed);"{% endif %}>{{ worker_stats.failed }} failed</span>
+  </a>
+</div>
 
-<div class="filter-bar">
-  <div class="filter-group">
-    <div class="platform-pills" role="navigation" aria-label="Filter by platform">
+<!-- Single Thin Filter Bar -->
+<div class="filter-strip">
+  <div class="filter-strip-group">
+    <div class="segmented" role="navigation" aria-label="Platform filter">
       <a href="/?month={{ selected_month }}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}"
-         class="platform-pill {% if not selected_platform %}is-active{% endif %}">
-        All
-      </a>
+         class="seg-btn {% if not selected_platform %}is-active{% endif %}">All</a>
       <a href="/?platform=youtube&month={{ selected_month }}{% if selected_status %}&status={{ selected_status }}{% endif %}"
-         class="platform-pill {% if selected_platform == 'youtube' %}is-active{% endif %}">
-        <svg viewBox="0 0 24 24" fill="currentColor" style="color:var(--yt-color);" aria-hidden="true">
+         class="seg-btn {% if selected_platform == 'youtube' %}is-active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="currentColor" style="color:var(--yt);" aria-hidden="true">
           <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z" />
         </svg>
         <span>YouTube</span>
       </a>
       <a href="/?platform=tiktok&month={{ selected_month }}{% if selected_status %}&status={{ selected_status }}{% endif %}"
-         class="platform-pill {% if selected_platform == 'tiktok' %}is-active{% endif %}">
-        <svg viewBox="0 0 24 24" fill="currentColor" style="color:var(--tt-color);" aria-hidden="true">
+         class="seg-btn {% if selected_platform == 'tiktok' %}is-active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="currentColor" style="color:var(--tt);" aria-hidden="true">
           <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" />
         </svg>
         <span>TikTok</span>
       </a>
     </div>
 
-    <form method="get" action="/" class="filter-group" style="margin:0;">
+    <form method="get" action="/" class="filter-strip-group" style="margin:0;">
       <input type="hidden" name="month" value="{{ selected_month }}" />
-      {% if selected_platform %}
-        <input type="hidden" name="platform" value="{{ selected_platform }}" />
-      {% endif %}
-      <select name="channel" class="filter-select" aria-label="Filter by channel" onchange="this.form.submit()">
+      {% if selected_platform %}<input type="hidden" name="platform" value="{{ selected_platform }}" />{% endif %}
+      <select name="channel" class="filter-select" aria-label="Channel filter" onchange="this.form.submit()">
         <option value="">All channels</option>
         {% for ch in channels %}
           <option value="{{ ch.slug }}" {% if selected_channel == ch.slug %}selected{% endif %}>{{ ch.display_name }}</option>
         {% endfor %}
       </select>
-      <select name="status" class="filter-select" aria-label="Filter by status" onchange="this.form.submit()">
+      <select name="status" class="filter-select" aria-label="Status filter" onchange="this.form.submit()">
         <option value="">All statuses</option>
         {% for st in ["draft", "scheduled", "uploading", "scheduled_remote", "published", "paused_quota", "needs_review", "failed", "canceled"] %}
           <option value="{{ st }}" {% if selected_status == st %}selected{% endif %}>{{ st }}</option>
         {% endfor %}
       </select>
-      <button type="submit" class="btn-secondary btn-sm">Apply</button>
     </form>
   </div>
 
-  <div class="input-with-icon search-box">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <div class="search-wrap">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <circle cx="11" cy="11" r="8" />
       <line x1="21" y1="21" x2="16.65" y2="16.65" />
     </svg>
-    <input type="search" placeholder="Search videos…" aria-label="Search publications" data-cal-search />
+    <input type="search" placeholder="Filter by title or channel…" aria-label="Filter publications" data-cal-search />
   </div>
 </div>
 
-<!-- Monthly Visual Calendar Grid -->
-<div id="calendar-grid-view" class="calendar-card">
-  <div class="calendar-nav">
-    <div class="calendar-month-title">{{ calendar_grid.month_label }}</div>
-    <div class="calendar-nav-controls">
-      <a class="btn btn-secondary btn-sm"
-         href="/?month={{ calendar_grid.prev_month }}{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}"
-         aria-label="Previous month">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-      </a>
-      <a class="btn btn-secondary btn-sm"
-         href="/?month={{ calendar_grid.today_month }}{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}">
-        Today
-      </a>
-      <a class="btn btn-secondary btn-sm"
-         href="/?month={{ calendar_grid.next_month }}{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}"
-         aria-label="Next month">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="9 18 15 12 9 6" />
-        </svg>
-      </a>
-    </div>
+<!-- Edge-to-Edge Monthly Calendar Grid -->
+<div id="calendar-grid-view">
+  <div class="cal-weekdays" aria-hidden="true">
+    <div class="cal-weekday">Mon</div>
+    <div class="cal-weekday">Tue</div>
+    <div class="cal-weekday">Wed</div>
+    <div class="cal-weekday">Thu</div>
+    <div class="cal-weekday">Fri</div>
+    <div class="cal-weekday">Sat</div>
+    <div class="cal-weekday">Sun</div>
   </div>
-
-  <div class="calendar-weekdays" aria-hidden="true">
-    <div class="calendar-weekday">Mon</div>
-    <div class="calendar-weekday">Tue</div>
-    <div class="calendar-weekday">Wed</div>
-    <div class="calendar-weekday">Thu</div>
-    <div class="calendar-weekday">Fri</div>
-    <div class="calendar-weekday">Sat</div>
-    <div class="calendar-weekday">Sun</div>
-  </div>
-
-  <div class="calendar-grid">
+  <div class="cal-grid">
     {% for cell in calendar_grid.cells %}
     <div class="cal-cell {% if not cell.in_month %}cal-cell--outside{% endif %} {% if cell.is_today %}cal-cell--today{% endif %}">
       <div class="cal-cell-head">
-        <span class="cal-day-num">{{ cell.day_num }}</span>
-        {% if cell.events|length > 0 %}
-          <span class="field-hint tabular">{{ cell.events|length }}</span>
-        {% endif %}
+        <span class="cal-day">{{ cell.day_num }}</span>
       </div>
-      <div class="cal-events">
-        {% for item in cell.events %}
-        <a href="/publications/{{ item.pub.id }}"
-           class="cal-event cal-event--{{ item.pub.status }} {% if loop.index > 2 %}is-overflow-hidden{% endif %}"
-           title="{{ item.local_time }} · {{ item.channel_name }} ({{ item.pub.status }}) — {{ item.pub.title }}"
-           data-search-item
-           data-search-text="{{ item.pub.title }} {{ item.channel_name }} {{ item.channel_slug }} {{ item.pub.status }} {{ item.platform }}">
-          {% if item.platform == 'youtube' %}
-            <svg class="cal-event-icon cal-event-icon--youtube" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z" />
-            </svg>
-          {% else %}
-            <svg class="cal-event-icon cal-event-icon--tiktok" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" />
-            </svg>
-          {% endif %}
-          <span class="cal-event-time">{{ item.local_time }}</span>
-          <span class="cal-event-title">{{ item.pub.title }}</span>
-        </a>
-        {% endfor %}
-        {% if cell.events|length > 2 %}
-          <button type="button" class="cal-more-btn" data-cal-more="+{{ cell.events|length - 2 }} more">+{{ cell.events|length - 2 }} more</button>
+      {% for item in cell.events %}
+      <a href="/publications/{{ item.pub.id }}"
+         class="cal-event cal-event--{{ item.pub.status }} {% if loop.index > 3 %}is-overflow-hidden{% endif %}"
+         title="{{ item.local_time }} · {{ item.channel_name }} ({{ item.pub.status }}) — {{ item.pub.title }}"
+         data-search-item
+         data-search-text="{{ item.pub.title }} {{ item.channel_name }} {{ item.channel_slug }} {{ item.pub.status }} {{ item.platform }}">
+        <span class="cal-event-time">{{ item.local_time }}</span>
+        {% if item.platform == 'youtube' %}
+          <svg class="cal-event-icon cal-event-icon--youtube" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z" /></svg>
+        {% else %}
+          <svg class="cal-event-icon cal-event-icon--tiktok" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" /></svg>
         {% endif %}
-      </div>
+        <span class="cal-event-title">{{ item.pub.title }}</span>
+      </a>
+      {% endfor %}
+      {% if cell.events|length > 3 %}
+        <button type="button" class="cal-more-btn" data-cal-more="+{{ cell.events|length - 3 }} more">+{{ cell.events|length - 3 }} more</button>
+      {% endif %}
     </div>
     {% endfor %}
   </div>
 </div>
 
-<!-- Linear-Style List View -->
-<div id="calendar-list-view" class="list-card" style="display:none;">
+<!-- TablePlus-Style List View -->
+<div id="calendar-list-view" style="display:none;">
   {% if rows|length > 0 %}
-    <div class="list-header" aria-hidden="true">
-      <span>Schedule</span>
+    <div class="list-head" aria-hidden="true">
+      <span>Scheduled</span>
       <span>Channel</span>
-      <span>Publication</span>
+      <span>Title</span>
       <span>Status</span>
       <span style="text-align:right;">Actions</span>
     </div>
@@ -257,53 +190,35 @@
     <div class="list-row"
          data-search-item
          data-search-text="{{ item.pub.title }} {{ item.channel_name }} {{ item.channel_slug }} {{ item.pub.status }} {{ item.platform }}">
-      <div class="list-datetime">
-        <span class="list-date">{{ item.local_date }}</span>
-        <span class="list-time">{{ item.local_time }}</span>
+      <span class="list-dt">{{ item.local_date }} {{ item.local_time }}</span>
+
+      <span class="list-ch" title="{{ item.channel_name }} ({{ item.channel_slug }})">
+        {% if item.platform == 'youtube' %}
+          <svg viewBox="0 0 24 24" fill="currentColor" style="color:var(--yt);" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z" /></svg>
+        {% else %}
+          <svg viewBox="0 0 24 24" fill="currentColor" style="color:var(--tt);" aria-hidden="true"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" /></svg>
+        {% endif %}
+        <span class="list-ch-name">{{ item.channel_name }}</span>
+      </span>
+
+      <div class="list-pub">
+        <a href="/publications/{{ item.pub.id }}" class="list-pub-title" title="{{ item.pub.title }}">{{ item.pub.title }}</a>
+        <span class="list-pub-type">{{ item.pub.content_type }}</span>
       </div>
 
-      <div class="list-channel">
-        <span class="list-channel-name">
-          <span class="platform-chip platform-chip--{{ item.platform }}">
-            {% if item.platform == 'youtube' %}
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z" /></svg>
-            {% else %}
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" /></svg>
-            {% endif %}
-            <span>{{ item.channel_name }}</span>
-          </span>
-        </span>
-        <span class="list-channel-meta">{{ item.channel_slug }} · {{ item.pub.content_type }}</span>
-      </div>
-
-      <div class="list-title-col">
-        <a href="/publications/{{ item.pub.id }}" class="list-title" title="{{ item.pub.title }}">{{ item.pub.title }}</a>
-        <span class="list-subtitle">
-          {% if item.pub.last_error %}
-            {{ item.pub.last_error }}
-          {% elif item.pub.description %}
-            {{ item.pub.description }}
-          {% else %}
-            {{ item.pub.privacy }} · {{ item.pub.language }}
-          {% endif %}
-        </span>
-      </div>
-
-      <div>
-        <span class="pill pill-{{ item.pub.status }}">{{ item.pub.status }}</span>
-      </div>
+      <span class="status-text status-text--{{ item.pub.status }}">{{ item.pub.status }}</span>
 
       <div class="list-actions">
-        <a href="/publications/{{ item.pub.id }}" class="icon-btn" title="Inspect &amp; edit" aria-label="Inspect {{ item.pub.title }}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <a href="/publications/{{ item.pub.id }}" class="icon-btn" title="Edit" aria-label="Edit {{ item.pub.title }}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 20h9" />
             <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
           </svg>
         </a>
         {% if item.pub.status in ["failed", "needs_review", "paused_quota"] %}
           <form method="post" action="/publications/{{ item.pub.id }}/retry" style="margin:0;">
-            <button type="submit" class="icon-btn" title="Retry upload" aria-label="Retry {{ item.pub.title }}">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <button type="submit" class="icon-btn" title="Retry" aria-label="Retry {{ item.pub.title }}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="23 4 23 10 17 10" />
                 <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
               </svg>
@@ -312,8 +227,8 @@
         {% endif %}
         {% if item.pub.status not in ["uploading", "scheduled_remote", "published", "canceled"] %}
           <form method="post" action="/publications/{{ item.pub.id }}/cancel" style="margin:0;" onsubmit="return confirm('Cancel publication?');">
-            <button type="submit" class="icon-btn icon-btn--danger" title="Cancel publication" aria-label="Cancel {{ item.pub.title }}">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <button type="submit" class="icon-btn icon-btn--danger" title="Cancel" aria-label="Cancel {{ item.pub.title }}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
               </svg>
@@ -325,17 +240,14 @@
     {% endfor %}
   {% else %}
     <div class="empty-state">
-      <div class="empty-state-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="18" rx="2" />
-          <path d="M16 2v4M8 2v4M3 10h18" />
-        </svg>
-      </div>
-      <h3>No publications scheduled</h3>
-      <p>Schedule your first video, import a Markdown/CSV/JSON calendar, or connect your coding agent via MCP.</p>
-      <div class="empty-state-actions">
-        <a class="btn btn-primary" href="/publications/new">Schedule Video</a>
-        <a class="btn btn-secondary" href="/import">Import Schedule</a>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="18" rx="2" />
+        <path d="M16 2v4M8 2v4M3 10h18" />
+      </svg>
+      <p>No publications match the current filter.</p>
+      <div class="empty-actions">
+        <a class="btn btn-primary btn-xs" href="/publications/new">New post</a>
+        <a class="btn btn-secondary btn-xs" href="/import">Import schedule</a>
       </div>
     </div>
   {% endif %}

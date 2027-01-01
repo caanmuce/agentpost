@@ -17,138 +17,125 @@
     <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
 
     <aside id="app-sidebar" class="sidebar" aria-label="Main navigation">
-      <div class="sidebar-header">
+      <div class="sidebar-head">
         <a class="brand" href="/">
           <span class="brand-mark" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
               <path d="M8 5.5v13l10.5-6.5L8 5.5z" fill="#ffffff" />
             </svg>
           </span>
           <span>AgentPost</span>
         </a>
-        <span class="version-pill">v{{ app_version }}</span>
+        <span class="brand-version">v{{ app_version }}</span>
       </div>
 
       <div class="sidebar-cta">
         <a class="btn btn-primary" href="/publications/new">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 5v14M5 12h14" />
           </svg>
-          <span>Schedule Video</span>
+          <span>New post</span>
         </a>
       </div>
 
       <nav class="sidebar-nav" aria-label="Primary">
-        <div class="nav-section-label">Workspace</div>
+        <div class="nav-group">Schedule</div>
         <a href="/" class="nav-item {% if active_nav == 'calendar' %}active{% endif %}">
-          <span class="nav-item-main">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="4" width="18" height="18" rx="2" />
               <path d="M16 2v4M8 2v4M3 10h18" />
             </svg>
-            <span>Calendar &amp; Queue</span>
+            <span>Calendar</span>
           </span>
           {% if nav_counts.attention > 0 %}
-            <span class="nav-badge nav-badge--warn" title="{{ nav_counts.attention }} need attention">{{ nav_counts.attention }}</span>
+            <span class="nav-count nav-count--warn" title="{{ nav_counts.attention }} need review or failed">{{ nav_counts.attention }}</span>
           {% elif nav_counts.queued > 0 %}
-            <span class="nav-badge" title="{{ nav_counts.queued }} scheduled">{{ nav_counts.queued }}</span>
+            <span class="nav-count" title="{{ nav_counts.queued }} scheduled">{{ nav_counts.queued }}</span>
           {% endif %}
         </a>
 
         <a href="/publications/new" class="nav-item {% if active_nav == 'new' %}active{% endif %}">
-          <span class="nav-item-main">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="m15 10 4.553-2.276A1 1 0 0 1 21 8.618v6.764a1 1 0 0 1-1.447.894L15 14" />
               <rect x="3" y="6" width="12" height="12" rx="2" />
             </svg>
-            <span>New Publication</span>
+            <span>Schedule video</span>
           </span>
         </a>
 
         <a href="/import" class="nav-item {% if active_nav == 'import' %}active{% endif %}">
-          <span class="nav-item-main">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="17 8 12 3 7 8" />
               <line x1="12" y1="3" x2="12" y2="15" />
             </svg>
-            <span>Import Schedule</span>
+            <span>Import</span>
           </span>
         </a>
 
-        <div class="nav-section-label">Connections</div>
+        <div class="nav-group">Configuration</div>
         <a href="/channels" class="nav-item {% if active_nav == 'channels' %}active{% endif %}">
-          <span class="nav-item-main">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
             </svg>
             <span>Channels &amp; MCP</span>
           </span>
           {% if nav_counts.channels > 0 %}
-            <span class="nav-badge">{{ nav_counts.channels }}</span>
+            <span class="nav-count">{{ nav_counts.channels }}</span>
           {% endif %}
         </a>
       </nav>
 
-      <div class="sidebar-footer">
-        <div class="worker-card">
-          <div class="worker-card-row">
-            <span class="worker-status">
-              <span class="status-dot {% if worker_running %}status-dot--live{% else %}status-dot--idle{% endif %}" aria-hidden="true"></span>
-              <span>{% if worker_running %}Worker Active{% else %}Worker Standby{% endif %}</span>
-            </span>
-            <span class="field-hint tabular">{{ nav_counts.queued }} due</span>
-          </div>
-          <div class="field-hint" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="Active timezone: {{ timezone }}">
-            TZ: {{ timezone }}
-          </div>
+      <div class="sidebar-foot">
+        <div class="worker-line" title="Active timezone: {{ timezone }}">
+          <span class="worker-state">
+            <span class="dot {% if worker_running %}dot--live{% else %}dot--idle{% endif %}" aria-hidden="true"></span>
+            <span>{% if worker_running %}Worker running{% else %}Worker idle{% endif %}</span>
+          </span>
+          <span class="mono ink-3 tabular">{{ nav_counts.queued }} due</span>
         </div>
 
         {% if auth_enabled %}
           <form method="post" action="/logout" style="margin:0;">
-            <button type="submit" class="btn-secondary btn-sm" style="width:100%;">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-              <span>Sign Out</span>
-            </button>
+            <button type="submit" class="btn-secondary btn-xs" style="width:100%;">Sign out</button>
           </form>
         {% endif %}
 
-        <div class="sidebar-meta">
-          <span>AgentPost · AGPL-3.0-only</span>
+        <div class="foot-legal">
+          <span>AGPL-3.0-only</span>
           {% if license_status.tier == "supporter" %}
-            <span class="badge-supporter">Supporter</span>
+            <span>Supporter</span>
           {% else %}
-            <a href="/channels#supporter" class="link-subtle" style="font-size:11px;">Support AgentPost</a>
+            <a href="/channels#supporter" class="muted-link" style="font-size:11px;">Support AgentPost</a>
           {% endif %}
         </div>
       </div>
     </aside>
 
-    <div class="main-column">
+    <div class="main-col">
       <header class="topbar">
         <div class="topbar-left">
-          <button type="button" class="icon-btn icon-btn--bordered mobile-menu-btn" data-sidebar-toggle aria-label="Toggle navigation menu">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <button type="button" class="icon-btn icon-btn--bordered mobile-menu-btn" data-sidebar-toggle aria-label="Toggle navigation">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="4" y1="6" x2="20" y2="6" />
               <line x1="4" y1="12" x2="20" y2="12" />
               <line x1="4" y1="18" x2="20" y2="18" />
             </svg>
           </button>
-          <div class="topbar-title-group">
-            <span class="topbar-title">{% block header_title %}AgentPost{% endblock %}</span>
-            {% block header_subtitle %}{% endblock %}
-          </div>
+          <span class="topbar-title">{% block header_title %}AgentPost{% endblock %}</span>
+          {% block header_meta %}{% endblock %}
         </div>
-        <div class="topbar-actions">
+        <div class="topbar-right">
           {% block header_actions %}{% endblock %}
         </div>
       </header>
 
-      <main class="page-content">
+      <main class="page-body">
         {% block content %}{% endblock %}
       </main>
     </div>

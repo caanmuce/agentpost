@@ -305,7 +305,10 @@ def create_app(
         today_local = datetime.now(tz).date()
         calendar_grid = _build_calendar_grid(rows, month_param=month, today_local=today_local)
         worker_stats = {
+            "total": len(all_pubs),
             "queued": sum(1 for p in all_pubs if p.status == "scheduled"),
+            "needs_review": sum(1 for p in all_pubs if p.status == "needs_review"),
+            "failed": sum(1 for p in all_pubs if p.status == "failed"),
             "attention": sum(
                 1 for p in all_pubs if p.status in {"failed", "needs_review", "paused_quota"}
             ),
@@ -677,7 +680,7 @@ def create_app(
                 serialized["quota_pct"] = pct
                 serialized["quota_remaining"] = max(0, limit - used)
                 serialized["quota_level"] = (
-                    "danger" if pct > 85 else ("warn" if pct >= 65 else "ok")
+                    "danger" if pct >= 90 else ("warn" if pct >= 75 else "ok")
                 )
             else:
                 serialized["quota_pct"] = None

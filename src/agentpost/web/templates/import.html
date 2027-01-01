@@ -1,140 +1,121 @@
 {% extends "base.html" %}
-{% block title %}Import Schedule · AgentPost{% endblock %}
-{% block header_title %}Import Schedule{% endblock %}
-{% block header_subtitle %}
-  <span class="topbar-subtitle">JSON · CSV · Metricool Markdown</span>
+{% block title %}Import · AgentPost{% endblock %}
+{% block header_title %}Import schedule{% endblock %}
+{% block header_meta %}
+  <span class="topbar-meta">JSON · CSV · Metricool Markdown</span>
 {% endblock %}
 {% block header_actions %}
-  <a href="/" class="btn btn-secondary btn-sm">&larr; Back to Calendar</a>
+  <a href="/" class="btn btn-secondary btn-xs">&larr; Calendar</a>
 {% endblock %}
 
 {% block content %}
 {% if error %}
-  <div class="alert alert--error" role="alert">{{ error }}</div>
+  <div class="notice notice--error" role="alert">{{ error }}</div>
 {% endif %}
 
-{% if report %}
-<div class="card" style="border-color: {% if report.errors %}rgba(239,68,68,0.35){% else %}rgba(34,197,94,0.35){% endif %};">
-  <div class="card-header">
-    <h2>Import Result · {{ mode_label }}</h2>
-    {% if mode_label == 'Committed' and not report.errors %}
-      <a class="btn btn-primary btn-sm" href="/">View Imported Calendar &rarr;</a>
-    {% endif %}
-  </div>
-  <div class="kpi-grid" style="margin-bottom: {% if report.warnings or report.errors %}14px{% else %}0{% endif %};">
-    <div class="kpi-card">
-      <div class="kpi-label"><span>Created</span></div>
-      <div class="kpi-value kpi-value--green">{{ report.created }}</div>
+<div class="settings-container">
+  {% if report %}
+  <section class="settings-section" aria-label="Import results">
+    <div class="settings-aside">
+      <h2>{{ mode_label }}</h2>
+      <p>Summary of parsed rows before or after writing to SQLite.</p>
     </div>
-    <div class="kpi-card">
-      <div class="kpi-label"><span>Updated</span></div>
-      <div class="kpi-value kpi-value--blue">{{ report.updated }}</div>
+    <div class="settings-body">
+      <div class="mono tabular" style="font-size:12.5px;">
+        Created: <strong>{{ report.created }}</strong> ·
+        Updated: <strong>{{ report.updated }}</strong> ·
+        Drafts: <strong>{{ report.drafts }}</strong> ·
+        Skipped: <strong>{{ report.skipped }}</strong> ·
+        Errors: <strong {% if report.errors %}style="color:var(--st-failed);"{% endif %}>{{ report.errors|length }}</strong>
+      </div>
+      {% if report.warnings %}
+        <ul style="margin:0; padding-left:18px; color:var(--st-review); font-size:12.5px;">
+          {% for w in report.warnings %}<li>{{ w }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+      {% if report.errors %}
+        <ul style="margin:0; padding-left:18px; color:var(--st-failed); font-size:12.5px;">
+          {% for e in report.errors %}<li>{{ e }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+      {% if mode_label == 'Committed' and not report.errors %}
+        <div><a class="btn btn-primary btn-xs" href="/">Open Calendar</a></div>
+      {% endif %}
     </div>
-    <div class="kpi-card">
-      <div class="kpi-label"><span>Drafts / Skipped</span></div>
-      <div class="kpi-value">{{ report.drafts }} / {{ report.skipped }}</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label"><span>Errors</span></div>
-      <div class="kpi-value {% if report.errors %}kpi-value--red{% endif %}">{{ report.errors|length }}</div>
-    </div>
-  </div>
-  {% if report.warnings %}
-    <h3 style="margin-bottom:6px; color:var(--st-amber-text);">Warnings</h3>
-    <ul style="margin:0 0 12px; padding-left:18px; color:var(--st-amber-text); display:grid; gap:4px;">
-      {% for w in report.warnings %}
-        <li>{{ w }}</li>
-      {% endfor %}
-    </ul>
+  </section>
   {% endif %}
-  {% if report.errors %}
-    <h3 style="margin-bottom:6px; color:var(--st-red-text);">Errors</h3>
-    <ul style="margin:0; padding-left:18px; color:var(--st-red-text); display:grid; gap:4px;">
-      {% for e in report.errors %}
-        <li>{{ e }}</li>
-      {% endfor %}
-    </ul>
-  {% endif %}
-</div>
-{% endif %}
 
-<div class="card">
-  <div class="card-header">
-    <div>
-      <h2>Upload Content Calendar</h2>
-      <p class="muted" style="margin-top:2px;">Bulk-import a JSON, CSV, or Metricool-style Markdown schedule. Always preview with Dry-Run first.</p>
+  <section class="settings-section" aria-label="Import schedule form">
+    <div class="settings-aside">
+      <h2>Schedule file</h2>
+      <p>Upload a <code>.json</code>, <code>.csv</code>, or Metricool-style <code>.md</code> file (max 5 MB). Run Dry-Run first to inspect warnings.</p>
     </div>
-  </div>
+    <div class="settings-body">
+      <form method="post" action="/import" enctype="multipart/form-data" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="field">
+          <span class="field-label">File</span>
+          <div class="file-picker" data-file-picker>
+            <label class="file-picker-btn">
+              <input type="file" name="schedule_file" accept=".json,.csv,.md,.markdown" required />
+              <span>Select file…</span>
+            </label>
+            <span class="file-picker-name" data-file-name data-placeholder="No file selected">No file selected</span>
+            <button type="button" class="file-picker-clear" data-file-clear aria-label="Clear file">Clear</button>
+          </div>
+        </div>
 
-  <form method="post" action="/import" enctype="multipart/form-data" style="display:flex; flex-direction:column; gap:16px;">
-    <div class="field">
-      <span class="field-label">Schedule File (.json, .csv, .md)</span>
-      <label class="dropzone" data-dropzone>
-        <input type="file" name="schedule_file" accept=".json,.csv,.md,.markdown" required />
-        <svg class="dropzone-icon" style="width:24px; height:24px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <polyline points="17 8 12 3 7 8" />
-          <line x1="12" y1="3" x2="12" y2="15" />
-        </svg>
-        <span class="dropzone-prompt dropzone-text"><strong>Click to choose a schedule file</strong> or drag and drop here</span>
-        <span class="dropzone-prompt field-hint">Supports .json, .csv, and Metricool-style .md (max 5 MB)</span>
-        <span class="dropzone-file-chip">
-          <span data-dropzone-name></span>
-          <button type="button" class="dropzone-clear" data-dropzone-clear aria-label="Remove file">&times;</button>
-        </span>
-      </label>
-    </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label class="field-label" for="imp_fmt">Format</label>
+            <select id="imp_fmt" name="fmt">
+              <option value="auto">Auto-detect</option>
+              <option value="json">JSON</option>
+              <option value="csv">CSV</option>
+              <option value="markdown">Metricool Markdown</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="imp_year">Year <span class="ink-3">(Markdown)</span></label>
+            <input id="imp_year" type="number" name="year" placeholder="2027" />
+          </div>
+        </div>
 
-    <div class="form-grid-2">
-      <div class="field">
-        <label class="field-label" for="imp_fmt">Format</label>
-        <select id="imp_fmt" name="fmt">
-          <option value="auto">Auto-detect</option>
-          <option value="json">JSON</option>
-          <option value="csv">CSV</option>
-          <option value="markdown">Metricool Markdown</option>
-        </select>
-      </div>
-      <div class="field">
-        <label class="field-label" for="imp_year">Year <span class="field-hint">(for Markdown schedules)</span></label>
-        <input id="imp_year" type="number" name="year" placeholder="2027" />
-      </div>
-    </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label class="field-label" for="imp_yt">YouTube channel <span class="ink-3">(Markdown)</span></label>
+            <select id="imp_yt" name="youtube_channel">
+              <option value="">(None / specified in file)</option>
+              {% for ch in channels if ch.platform == 'youtube' %}
+                <option value="{{ ch.slug }}">{{ ch.display_name }} ({{ ch.slug }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="imp_tt">TikTok channel <span class="ink-3">(Markdown)</span></label>
+            <select id="imp_tt" name="tiktok_channel">
+              <option value="">(None / specified in file)</option>
+              {% for ch in channels if ch.platform == 'tiktok' %}
+                <option value="{{ ch.slug }}">{{ ch.display_name }} ({{ ch.slug }})</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
 
-    <div class="form-grid-2">
-      <div class="field">
-        <label class="field-label" for="imp_yt">YouTube Channel <span class="field-hint">(Markdown)</span></label>
-        <select id="imp_yt" name="youtube_channel">
-          <option value="">(None / specified in file)</option>
-          {% for ch in channels if ch.platform == 'youtube' %}
-            <option value="{{ ch.slug }}">{{ ch.display_name }} ({{ ch.slug }})</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="field">
-        <label class="field-label" for="imp_tt">TikTok Channel <span class="field-hint">(Markdown)</span></label>
-        <select id="imp_tt" name="tiktok_channel">
-          <option value="">(None / specified in file)</option>
-          {% for ch in channels if ch.platform == 'tiktok' %}
-            <option value="{{ ch.slug }}">{{ ch.display_name }} ({{ ch.slug }})</option>
-          {% endfor %}
-        </select>
-      </div>
-    </div>
+        <div class="field">
+          <label class="field-label" for="assets_dir_input">Local assets folder <span class="ink-3">(optional)</span></label>
+          <div class="input-row">
+            <input id="assets_dir_input" type="text" name="assets_dir" class="mono" placeholder="/path/to/videos_folder" />
+            <button type="button" class="btn btn-secondary btn-xs desktop-browse-btn" style="display:none;"
+                    onclick="agentpostPickPath('assets_dir_input', true, [])">Select folder…</button>
+          </div>
+        </div>
 
-    <div class="field">
-      <label class="field-label" for="assets_dir_input">Local Assets Folder <span class="field-hint">(optional, for Markdown slug matching)</span></label>
-      <div class="input-row">
-        <input id="assets_dir_input" type="text" name="assets_dir" placeholder="/path/to/videos_folder" />
-        <button type="button" class="btn btn-secondary desktop-browse-btn" style="display:none;"
-                onclick="agentpostPickPath('assets_dir_input', true, [])">Browse Folder…</button>
-      </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="submit" name="mode" value="dry_run" class="btn-secondary btn-xs">Preview (Dry-Run)</button>
+          <button type="submit" name="mode" value="commit" class="btn-primary btn-xs">Commit import</button>
+        </div>
+      </form>
     </div>
-
-    <div style="display:flex; gap:10px; flex-wrap:wrap;">
-      <button type="submit" name="mode" value="dry_run" class="btn-secondary">Preview (Dry-Run)</button>
-      <button type="submit" name="mode" value="commit" class="btn-primary">Commit Import</button>
-    </div>
-  </form>
+  </section>
 </div>
 {% endblock %}

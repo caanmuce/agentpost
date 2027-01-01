@@ -301,7 +301,7 @@ def test_static_assets_serve_offline_even_when_api_token_enabled(tmp_path):
     with TestClient(app, base_url="http://127.0.0.1:8765") as client:
         css = client.get("/static/css/app.css")
         assert css.status_code == 200
-        assert "--bg-canvas" in css.text
+        assert "--bg-app" in css.text
 
         js = client.get("/static/js/app.js")
         assert js.status_code == 200
