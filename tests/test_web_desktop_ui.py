@@ -292,3 +292,72 @@ def test_preferences_form_updates_sqlite_timezone_and_headless(tmp_path, monkeyp
         page = client.get("/channels")
         assert page.status_code == 200
         assert "Europe/Madrid" in page.text
+
+
+def test_static_assets_serve_offline_even_when_api_token_enabled(tmp_path):
+    settings = Settings(data_dir=tmp_path / "ui_static", api_token="SECRET_TOK")
+    app = create_app(settings, start_worker=False)
+
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        css = client.get("/static/css/app.css")
+        assert css.status_code == 200
+        assert "--bg-canvas" in css.text
+
+        js = client.get("/static/js/app.js")
+        assert js.status_code == 200
+        assert "agentpost_calendar_view" in js.text
+
+        login_page = client.get("/login")
+        assert login_page.status_code == 200
+        assert "/static/css/app.css" in login_page.text
+        assert "unpkg.com" not in login_page.text
+
+
+def test_calendar_month_and_platform_filters_and_html_404(tmp_path):
+    settings = Settings(data_dir=tmp_path / "ui_cal_grid", api_token=None)
+    app = create_app(settings, start_worker=False)
+
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        client.post(
+            "/channels/add",
+            data={"display_name": "YT Main", "platform": "youtube", "adapter_mode": "api"},
+        )
+        client.post(
+            "/channels/add",
+            data={"display_name": "TT Clips", "platform": "tiktok", "adapter_mode": "playwright"},
+        )
+        client.post(
+            "/publications/new",
+            data={
+                "channel_slug": "yt-main",
+                "content_type": "youtube_long",
+                "title": "YouTube Grid Video",
+                "scheduled_local": "2027-02-14T10:00",
+                "video_source": "/synthetic/yt.mp4",
+            },
+        )
+        client.post(
+            "/publications/new",
+            data={
+                "channel_slug": "tt-clips",
+                "content_type": "tiktok",
+                "title": "TikTok Grid Video",
+                "scheduled_local": "2027-02-14T12:00",
+                "video_source": "/synthetic/tt.mp4",
+            },
+        )
+
+        yt_only = client.get("/?month=2027-02&platform=youtube")
+        assert yt_only.status_code == 200
+        assert "February 2027" in yt_only.text
+        assert "YouTube Grid Video" in yt_only.text
+        assert "TikTok Grid Video" not in yt_only.text
+
+        html_404 = client.get("/publications/does-not-exist", headers={"Accept": "text/html"})
+        assert html_404.status_code == 404
+        assert "Page or publication not found" in html_404.text
+
+        api_404 = client.get("/api/publications/does-not-exist", headers={"Accept": "text/html"})
+        assert api_404.status_code == 404
+        assert "detail" in api_404.json()
+

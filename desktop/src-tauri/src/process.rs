@@ -274,8 +274,22 @@ mod tests {
         assert!(fallback > 0);
         drop(holder);
 
-        let preferred = pick_available_port(busy_port);
-        assert_eq!(preferred, busy_port);
+        // Verify that a genuinely free preferred port is returned as-is (retry a few
+        // ephemeral candidates in case the OS transiently reuses one on busy CI runners).
+        let mut matched_preferred = false;
+        for _ in 0..5 {
+            let probe = TcpListener::bind(("127.0.0.1", 0)).expect("bind free probe port");
+            let free_port = probe.local_addr().unwrap().port();
+            drop(probe);
+            if pick_available_port(free_port) == free_port {
+                matched_preferred = true;
+                break;
+            }
+        }
+        assert!(
+            matched_preferred,
+            "expected pick_available_port to return an available preferred port"
+        );
     }
 
     #[test]

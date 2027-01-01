@@ -1,133 +1,206 @@
 {% extends "base.html" %}
 {% block title %}New Publication · AgentPost{% endblock %}
+{% block header_title %}New Publication{% endblock %}
+{% block header_subtitle %}
+  <span class="topbar-subtitle">Schedule in {{ timezone }}</span>
+{% endblock %}
+{% block header_actions %}
+  <a href="/" class="btn btn-secondary btn-sm">&larr; Back to Calendar</a>
+{% endblock %}
+
 {% block content %}
-<div style="margin-bottom:1rem;">
-  <a href="/">&larr; Back to Calendar</a>
-</div>
-
-<h1>New Publication</h1>
-<p class="muted">Schedule a video for YouTube (Long or Shorts) or TikTok. Time is entered in <strong>{{ timezone }}</strong>.</p>
-
 {% if error %}
-  <div class="alert" style="border-color:rgba(239,68,68,0.5); color:#fca5a5;">{{ error }}</div>
+  <div class="alert alert--error" role="alert">{{ error }}</div>
 {% endif %}
 
 {% if channels|length == 0 %}
   <div class="card">
-    <p>You need at least one channel before scheduling a video.</p>
-    <a class="btn" href="/channels">Add a Channel First &rarr;</a>
+    <div class="empty-state">
+      <div class="empty-state-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m15 10 4.553-2.276A1 1 0 0 1 21 8.618v6.764a1 1 0 0 1-1.447.894L15 14" />
+          <rect x="3" y="6" width="12" height="12" rx="2" />
+        </svg>
+      </div>
+      <h3>Add a channel first</h3>
+      <p>You need at least one YouTube or TikTok channel configured before scheduling a video.</p>
+      <div class="empty-state-actions">
+        <a class="btn btn-primary" href="/channels">Add Your First Channel</a>
+      </div>
+    </div>
   </div>
 {% else %}
-<div class="card">
-  <form method="post" action="/publications/new" style="display:grid; gap:0.9rem;">
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:0.85rem;">
-      <div>
-        <label class="muted">Channel</label>
-        <select name="channel_slug" required>
+<form method="post" action="/publications/new" class="form-layout">
+  <!-- Left Column: Content & Media -->
+  <div style="display:flex; flex-direction:column; gap:16px; min-width:0;">
+    <div class="card" style="margin-bottom:0; display:flex; flex-direction:column; gap:14px;">
+      <div class="card-header" style="margin-bottom:2px;">
+        <h2>Video Metadata</h2>
+        <span class="field-hint">Validated before upload</span>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="pub_title">
+          <span>Title</span>
+          <span id="title-char-count" class="field-hint tabular">0 / 100</span>
+        </label>
+        <input id="pub_title" type="text" name="title" value="{{ form.get('title', '') }}" maxlength="100" required
+               placeholder="Video title (up to 100 characters for YouTube)"
+               data-char-count="title-char-count" data-char-max="100" />
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="pub_desc">
+          <span>Description / Caption</span>
+          <span id="desc-char-count" class="field-hint tabular">0 / 5000</span>
+        </label>
+        <textarea id="pub_desc" name="description" rows="6"
+                  placeholder="Video description, timestamps/chapters, links, or TikTok caption"
+                  data-char-count="desc-char-count" data-char-max="5000">{{ form.get('description', '') }}</textarea>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="pub_tags">Tags <span class="field-hint">(comma-separated)</span></label>
+          <input id="pub_tags" type="text" name="tags" value="{{ form.get('tags', '') }}"
+                 placeholder="mcp, youtube, automation"
+                 data-chip-preview="tags-chip-preview" data-chip-mode="comma" />
+          <div id="tags-chip-preview" class="chip-list" aria-label="Tag preview"></div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="pub_hashtags">Hashtags <span class="field-hint">(space-separated)</span></label>
+          <input id="pub_hashtags" type="text" name="hashtags" value="{{ form.get('hashtags', '') }}"
+                 placeholder="#Shorts #YouTubeAutomation"
+                 data-chip-preview="hashtags-chip-preview" data-chip-mode="space" />
+          <div id="hashtags-chip-preview" class="chip-list" aria-label="Hashtag preview"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:0; display:flex; flex-direction:column; gap:14px;">
+      <div class="card-header" style="margin-bottom:2px;">
+        <h2>Media Assets</h2>
+        <span class="field-hint">Local path or Google Drive URI</span>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="video_source_input">Video File</label>
+        <div class="input-row">
+          <input id="video_source_input" type="text" name="video_source" value="{{ form.get('video_source', '') }}"
+                 placeholder="/path/to/video.mp4 or gdrive://FILE_ID" />
+          <button type="button" class="btn btn-secondary desktop-browse-btn" style="display:none;"
+                  onclick="agentpostPickPath('video_source_input', false, ['mp4', 'mov', 'mkv', 'webm'])">Browse…</button>
+        </div>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="thumb_source_input">Thumbnail <span class="field-hint">(&le; 2 MB .jpg/.png)</span></label>
+          <div class="input-row">
+            <input id="thumb_source_input" type="text" name="thumbnail_source" value="{{ form.get('thumbnail_source', '') }}"
+                   placeholder="/path/to/thumb.jpg or gdrive://ID" />
+            <button type="button" class="btn btn-secondary desktop-browse-btn" style="display:none;"
+                    onclick="agentpostPickPath('thumb_source_input', false, ['jpg', 'jpeg', 'png'])">Browse…</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="sub_source_input">Subtitles <span class="field-hint">(.srt / .vtt)</span></label>
+          <div class="input-row">
+            <input id="sub_source_input" type="text" name="subtitle_source" value="{{ form.get('subtitle_source', '') }}"
+                   placeholder="/path/to/captions.srt" />
+            <button type="button" class="btn btn-secondary desktop-browse-btn" style="display:none;"
+                    onclick="agentpostPickPath('sub_source_input', false, ['srt', 'vtt', 'sbv'])">Browse…</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Column: Sticky Destination & Schedule Panel -->
+  <div class="form-sticky">
+    <div class="card" style="margin-bottom:0; display:flex; flex-direction:column; gap:14px;">
+      <div class="card-header" style="margin-bottom:2px;">
+        <h2>Destination &amp; Timing</h2>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="pub_channel">Channel</label>
+        <select id="pub_channel" name="channel_slug" required>
           {% for ch in channels %}
             <option value="{{ ch.slug }}" {% if form.get('channel_slug') == ch.slug %}selected{% endif %}>
-              {{ ch.display_name }} ({{ ch.slug }} · {{ ch.platform }}/{{ ch.adapter_mode }})
+              {{ ch.display_name }} — {% if ch.platform == 'youtube' %}YouTube{% else %}TikTok{% endif %} ({{ ch.adapter_mode }})
             </option>
           {% endfor %}
         </select>
       </div>
-      <div>
-        <label class="muted">Content Type</label>
-        <select name="content_type" required>
+
+      <div class="field">
+        <label class="field-label" for="pub_type">Content Type</label>
+        <select id="pub_type" name="content_type" required>
           <option value="youtube_long" {% if form.get('content_type') == 'youtube_long' %}selected{% endif %}>YouTube Long-form</option>
           <option value="youtube_short" {% if form.get('content_type') == 'youtube_short' %}selected{% endif %}>YouTube Short</option>
           <option value="tiktok" {% if form.get('content_type') == 'tiktok' %}selected{% endif %}>TikTok</option>
         </select>
       </div>
-      <div>
-        <label class="muted">Scheduled Date &amp; Time ({{ timezone }})</label>
-        <input type="datetime-local" name="scheduled_local" value="{{ form.get('scheduled_local', '') }}" required />
+
+      <div class="field">
+        <label class="field-label" for="pub_sched">Scheduled Date &amp; Time <span class="field-hint">({{ timezone }})</span></label>
+        <input id="pub_sched" type="datetime-local" name="scheduled_local" value="{{ form.get('scheduled_local', '') }}" required />
       </div>
-    </div>
 
-    <div>
-      <label class="muted">Title</label>
-      <input type="text" name="title" value="{{ form.get('title', '') }}" maxlength="100" required placeholder="Video title (<= 100 chars for YouTube)" />
-    </div>
-
-    <div>
-      <label class="muted">Description / Caption</label>
-      <textarea name="description" rows="5" placeholder="Video description, chapters, or TikTok caption">{{ form.get('description', '') }}</textarea>
-    </div>
-
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:0.85rem;">
-      <div>
-        <label class="muted">Tags (comma-separated, YouTube)</label>
-        <input type="text" name="tags" value="{{ form.get('tags', '') }}" placeholder="history, documentary, mysteries" />
-      </div>
-      <div>
-        <label class="muted">Hashtags (space-separated)</label>
-        <input type="text" name="hashtags" value="{{ form.get('hashtags', '') }}" placeholder="#Shorts #history" />
-      </div>
-    </div>
-
-    <div>
-      <label class="muted">Video File (local path or Google Drive URL / gdrive://ID)</label>
-      <div style="display:flex; gap:0.5rem;">
-        <input id="video_source_input" type="text" name="video_source" value="{{ form.get('video_source', '') }}" placeholder="/path/to/video.mp4 or gdrive://FILE_ID" />
-        <button type="button" class="btn-secondary desktop-browse-btn" style="display:none; white-space:nowrap;" onclick="agentpostPickPath('video_source_input', false, ['mp4', 'mov', 'mkv', 'webm'])">Browse…</button>
-      </div>
-    </div>
-
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:0.85rem;">
-      <div>
-        <label class="muted">Thumbnail (optional, &le; 2 MB .jpg/.png)</label>
-        <div style="display:flex; gap:0.5rem;">
-          <input id="thumb_source_input" type="text" name="thumbnail_source" value="{{ form.get('thumbnail_source', '') }}" placeholder="/path/to/thumb.jpg or gdrive://ID" />
-          <button type="button" class="btn-secondary desktop-browse-btn" style="display:none; white-space:nowrap;" onclick="agentpostPickPath('thumb_source_input', false, ['jpg', 'jpeg', 'png'])">Browse…</button>
+      <div class="field">
+        <span class="field-label">Privacy</span>
+        <div class="segmented segmented--full" role="radiogroup" aria-label="Privacy">
+          {% set cur_priv = form.get('privacy', 'public') %}
+          <label class="segmented-btn {% if cur_priv == 'public' %}is-active{% endif %}" onclick="this.parentElement.querySelectorAll('.segmented-btn').forEach(b=>b.classList.remove('is-active'));this.classList.add('is-active');">
+            <input type="radio" name="privacy" value="public" {% if cur_priv == 'public' %}checked{% endif %} style="display:none;" />
+            <span>Public</span>
+          </label>
+          <label class="segmented-btn {% if cur_priv == 'unlisted' %}is-active{% endif %}" onclick="this.parentElement.querySelectorAll('.segmented-btn').forEach(b=>b.classList.remove('is-active'));this.classList.add('is-active');">
+            <input type="radio" name="privacy" value="unlisted" {% if cur_priv == 'unlisted' %}checked{% endif %} style="display:none;" />
+            <span>Unlisted</span>
+          </label>
+          <label class="segmented-btn {% if cur_priv == 'private' %}is-active{% endif %}" onclick="this.parentElement.querySelectorAll('.segmented-btn').forEach(b=>b.classList.remove('is-active'));this.classList.add('is-active');">
+            <input type="radio" name="privacy" value="private" {% if cur_priv == 'private' %}checked{% endif %} style="display:none;" />
+            <span>Private</span>
+          </label>
         </div>
       </div>
-      <div>
-        <label class="muted">Subtitles (optional, .srt/.vtt)</label>
-        <div style="display:flex; gap:0.5rem;">
-          <input id="sub_source_input" type="text" name="subtitle_source" value="{{ form.get('subtitle_source', '') }}" placeholder="/path/to/captions.srt" />
-          <button type="button" class="btn-secondary desktop-browse-btn" style="display:none; white-space:nowrap;" onclick="agentpostPickPath('sub_source_input', false, ['srt', 'vtt', 'sbv'])">Browse…</button>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="pub_lang">Language</label>
+          <input id="pub_lang" type="text" name="language" value="{{ form.get('language', 'es') }}" />
+        </div>
+        <div class="field">
+          <label class="field-label" for="pub_status">Initial Status</label>
+          <select id="pub_status" name="status">
+            <option value="scheduled" {% if form.get('status', 'scheduled') == 'scheduled' %}selected{% endif %}>Scheduled</option>
+            <option value="draft" {% if form.get('status') == 'draft' %}selected{% endif %}>Draft</option>
+          </select>
         </div>
       </div>
-    </div>
 
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:0.85rem;">
-      <div>
-        <label class="muted">Privacy</label>
-        <select name="privacy">
-          <option value="public" {% if form.get('privacy', 'public') == 'public' %}selected{% endif %}>Public</option>
-          <option value="unlisted" {% if form.get('privacy') == 'unlisted' %}selected{% endif %}>Unlisted</option>
-          <option value="private" {% if form.get('privacy') == 'private' %}selected{% endif %}>Private</option>
-        </select>
+      <div style="display:flex; flex-direction:column; gap:8px; padding-top:4px;">
+        <label class="checkbox-label">
+          <input type="checkbox" name="synthetic_content" value="1" />
+          <span>Contains synthetic / AI media</span>
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" name="made_for_kids" value="1" />
+          <span>Made for kids</span>
+        </label>
       </div>
-      <div>
-        <label class="muted">Language</label>
-        <input type="text" name="language" value="{{ form.get('language', 'es') }}" />
-      </div>
-      <div>
-        <label class="muted">Initial Status</label>
-        <select name="status">
-          <option value="scheduled" {% if form.get('status', 'scheduled') == 'scheduled' %}selected{% endif %}>Scheduled</option>
-          <option value="draft" {% if form.get('status') == 'draft' %}selected{% endif %}>Draft</option>
-        </select>
-      </div>
-    </div>
 
-    <div style="display:flex; gap:1.5rem; flex-wrap:wrap; align-items:center;">
-      <label style="display:inline-flex; gap:0.4rem; align-items:center; width:auto;">
-        <input type="checkbox" name="synthetic_content" value="1" style="width:auto;" />
-        <span>Contains synthetic/AI media</span>
-      </label>
-      <label style="display:inline-flex; gap:0.4rem; align-items:center; width:auto;">
-        <input type="checkbox" name="made_for_kids" value="1" style="width:auto;" />
-        <span>Made for kids</span>
-      </label>
+      <button type="submit" class="btn-primary" style="width:100%; padding:10px 14px;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <path d="M16 2v4M8 2v4M3 10h18" />
+        </svg>
+        <span>Schedule Publication</span>
+      </button>
     </div>
-
-    <div>
-      <button type="submit">Schedule Publication</button>
-    </div>
-  </form>
-</div>
+  </div>
+</form>
 {% endif %}
 {% endblock %}

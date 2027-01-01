@@ -1,237 +1,361 @@
 {% extends "base.html" %}
 {% block title %}Channels & MCP · AgentPost{% endblock %}
-{% block content %}
-<h1>Channels, Connections &amp; MCP</h1>
-<p class="muted">Quota ledger for UTC day <code>{{ day_utc }}</code>. Credentials stay on disk and are never returned in responses.</p>
+{% block header_title %}Channels, Connections &amp; MCP{% endblock %}
+{% block header_subtitle %}
+  <span class="topbar-subtitle tabular">UTC day {{ day_utc }} · {{ channels|length }} channel{% if channels|length != 1 %}s{% endif %}</span>
+{% endblock %}
 
+{% block content %}
 {% if message %}
-  <div class="alert">{{ message }}</div>
+  <div class="alert" role="status">
+    <span>{{ message }}</span>
+    <a href="/channels" class="btn btn-ghost btn-sm">Dismiss</a>
+  </div>
 {% endif %}
 
 {% if active_job %}
-  <div class="alert"
-       {% if active_job.status == 'running' %}hx-get="/jobs/{{ active_job.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}
-       style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem;">
+  <div class="alert {% if active_job.status == 'failed' %}alert--error{% elif active_job.status == 'completed' %}alert--success{% endif %}"
+       {% if active_job.status == 'running' %}hx-get="/jobs/{{ active_job.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
     <span><strong>{{ active_job.kind }}</strong> ({{ active_job.status }}): {{ active_job.message }}</span>
     {% if active_job.status == 'running' %}
       <form method="post" action="/jobs/{{ active_job.id }}/cancel" style="margin:0;">
-        <button type="submit" class="btn-danger" style="padding:0.25rem 0.6rem;">Cancel</button>
+        <button type="submit" class="btn-danger btn-sm">Cancel</button>
       </form>
     {% else %}
-      <a href="/channels" class="btn btn-secondary" style="padding:0.25rem 0.6rem;">Dismiss</a>
+      <a href="/channels" class="btn btn-secondary btn-sm">Dismiss</a>
     {% endif %}
   </div>
 {% endif %}
 
-<div class="card" style="padding:0; overflow-x:auto;">
-  <table>
-    <thead>
-      <tr>
-        <th>Slug</th>
-        <th>Platform</th>
-        <th>Adapter</th>
-        <th>Display Name</th>
-        <th>Connection</th>
-        <th>Quota Used / Limit</th>
-        <th>Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for ch in channels %}
-      <tr>
-        <td><code>{{ ch.slug }}</code></td>
-        <td>{{ ch.platform }}</td>
-        <td><code>{{ ch.adapter_mode }}</code></td>
-        <td>{{ ch.display_name }}</td>
-        <td>
-          {% if ch.connected %}
-            <span class="pill pill-published">Connected</span>
+<!-- Channel Cards Grid -->
+{% if channels|length > 0 %}
+<section class="channels-grid" aria-label="Configured channels">
+  {% for ch in channels %}
+  <article class="channel-card">
+    <div class="channel-card-top">
+      <div class="channel-identity">
+        <div class="channel-avatar channel-avatar--{{ ch.platform }}" aria-hidden="true">
+          {% if ch.platform == 'youtube' %}
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z" /></svg>
           {% else %}
-            <span class="pill pill-draft">Not Connected</span>
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" /></svg>
           {% endif %}
-        </td>
-        <td>
-          {% if ch.daily_quota_limit %}
-            {{ ch.quota_used_today }} / {{ ch.daily_quota_limit }} units
-          {% else %}
-            Unlimited
-          {% endif %}
-        </td>
-        <td>
-          <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
-            {% if ch.adapter_mode == 'playwright' %}
-              {% if local_gui_allowed %}
-                <form method="post" action="/channels/{{ ch.slug }}/auth/playwright" style="margin:0;">
-                  <button type="submit" class="btn-secondary" style="padding:0.3rem 0.65rem;">Sign In in Browser</button>
-                </form>
-              {% else %}
-                <span class="muted">Local/Desktop only</span>
-              {% endif %}
-            {% elif ch.platform == 'youtube' %}
-              {% if local_gui_allowed %}
-                <form method="post" action="/channels/{{ ch.slug }}/auth/youtube" enctype="multipart/form-data" style="display:flex; gap:0.35rem; align-items:center; margin:0;">
-                  <input type="file" name="client_secrets_file" accept=".json" required style="width:155px; padding:0.25rem;" />
-                  <button type="submit" class="btn-secondary" style="padding:0.3rem 0.6rem;">Google OAuth</button>
-                </form>
-              {% else %}
-                <form method="post" action="/channels/{{ ch.slug }}/auth/youtube-token" enctype="multipart/form-data" style="display:flex; gap:0.35rem; align-items:center; margin:0;">
-                  <input type="file" name="token_file" accept=".json" required style="width:155px; padding:0.25rem;" />
-                  <button type="submit" class="btn-secondary" style="padding:0.3rem 0.6rem;">Upload token.json</button>
-                </form>
-              {% endif %}
-            {% elif ch.platform == 'tiktok' %}
-              <form method="post" action="/channels/{{ ch.slug }}/auth/tiktok" style="display:flex; gap:0.35rem; align-items:center; margin:0;">
-                <input type="password" name="access_token" placeholder="TikTok access token" required style="width:165px; padding:0.3rem;" />
-                <button type="submit" class="btn-secondary" style="padding:0.3rem 0.6rem;">Save Token</button>
-              </form>
-            {% endif %}
-
-            <form method="post" action="/channels/{{ ch.slug }}/delete" style="margin:0;" onsubmit="return confirm('Delete channel {{ ch.slug }}?');">
-              <button type="submit" class="btn-danger" style="padding:0.3rem 0.6rem;">Delete</button>
-            </form>
+        </div>
+        <div style="min-width:0;">
+          <div class="channel-name" title="{{ ch.display_name }}">{{ ch.display_name }}</div>
+          <div class="channel-meta-row">
+            <code>{{ ch.slug }}</code>
+            <span class="mode-badge">{% if ch.adapter_mode == 'api' %}OAuth API{% else %}Playwright{% endif %}</span>
           </div>
-        </td>
-      </tr>
-      {% else %}
-      <tr>
-        <td colspan="7" class="muted" style="text-align:center; padding:1.5rem;">
-          No channels registered yet. Add your first YouTube or TikTok channel below.
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+        </div>
+      </div>
 
+      {% if ch.connected %}
+        <span class="pill pill-published">Connected</span>
+      {% else %}
+        <span class="pill pill-draft">Not Connected</span>
+      {% endif %}
+    </div>
+
+    {% if ch.daily_quota_limit %}
+      <div class="quota-block">
+        <div class="quota-header">
+          <span class="field-hint">Daily API Quota</span>
+          <span class="quota-numbers">{{ ch.quota_used_today }} / {{ ch.daily_quota_limit }} units ({{ ch.quota_pct }}%)</span>
+        </div>
+        <div class="quota-track" role="progressbar" aria-valuenow="{{ ch.quota_pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="Daily quota used">
+          <div class="quota-fill quota-fill--{{ ch.quota_level }}" style="width: {{ ch.quota_pct }}%;"></div>
+        </div>
+        <div class="field-hint tabular">{{ ch.quota_remaining }} units remaining today (UTC {{ day_utc }})</div>
+      </div>
+    {% else %}
+      <div class="quota-block">
+        <div class="quota-header">
+          <span class="field-hint">Daily Quota</span>
+          <span class="quota-numbers">Unlimited</span>
+        </div>
+        <div class="field-hint">Browser Studio automation — no daily API unit cap.</div>
+      </div>
+    {% endif %}
+
+    <div class="channel-actions">
+      {% if ch.adapter_mode == 'playwright' %}
+        <div class="channel-actions-row">
+          {% if local_gui_allowed %}
+            <form method="post" action="/channels/{{ ch.slug }}/auth/playwright" style="margin:0;">
+              <button type="submit" class="btn-secondary btn-sm">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                  <polyline points="10 17 15 12 10 7" />
+                  <line x1="15" y1="12" x2="3" y2="12" />
+                </svg>
+                <span>Sign In in Browser</span>
+              </button>
+            </form>
+          {% else %}
+            <span class="field-hint">Local/Desktop only</span>
+          {% endif %}
+          <form method="post" action="/channels/{{ ch.slug }}/delete" style="margin:0;" onsubmit="return confirm('Delete channel {{ ch.slug }}?');">
+            <button type="submit" class="btn-danger btn-sm">Delete</button>
+          </form>
+        </div>
+
+      {% elif ch.platform == 'youtube' %}
+        {% if local_gui_allowed %}
+          <form method="post" action="/channels/{{ ch.slug }}/auth/youtube" enctype="multipart/form-data" style="display:flex; flex-direction:column; gap:8px; margin:0;">
+            <label class="dropzone dropzone--compact" data-dropzone>
+              <input type="file" name="client_secrets_file" accept=".json" required />
+              <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <span class="dropzone-prompt dropzone-text"><strong>Choose client_secret.json</strong> or drop here</span>
+              <span class="dropzone-file-chip">
+                <span data-dropzone-name></span>
+                <button type="button" class="dropzone-clear" data-dropzone-clear aria-label="Remove file">&times;</button>
+              </span>
+            </label>
+            <div class="channel-actions-row">
+              <button type="submit" class="btn-secondary btn-sm">Connect Google OAuth</button>
+              <button type="submit" form="delete-ch-{{ ch.slug }}" class="btn-danger btn-sm">Delete</button>
+            </div>
+          </form>
+          <form id="delete-ch-{{ ch.slug }}" method="post" action="/channels/{{ ch.slug }}/delete" style="display:none;" onsubmit="return confirm('Delete channel {{ ch.slug }}?');"></form>
+        {% else %}
+          <form method="post" action="/channels/{{ ch.slug }}/auth/youtube-token" enctype="multipart/form-data" style="display:flex; flex-direction:column; gap:8px; margin:0;">
+            <label class="dropzone dropzone--compact" data-dropzone>
+              <input type="file" name="token_file" accept=".json" required />
+              <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <span class="dropzone-prompt dropzone-text"><strong>Upload token.json</strong> or drop here</span>
+              <span class="dropzone-file-chip">
+                <span data-dropzone-name></span>
+                <button type="button" class="dropzone-clear" data-dropzone-clear aria-label="Remove file">&times;</button>
+              </span>
+            </label>
+            <div class="channel-actions-row">
+              <button type="submit" class="btn-secondary btn-sm">Upload token.json</button>
+              <button type="submit" form="delete-ch-{{ ch.slug }}" class="btn-danger btn-sm">Delete</button>
+            </div>
+          </form>
+          <form id="delete-ch-{{ ch.slug }}" method="post" action="/channels/{{ ch.slug }}/delete" style="display:none;" onsubmit="return confirm('Delete channel {{ ch.slug }}?');"></form>
+        {% endif %}
+
+      {% elif ch.platform == 'tiktok' %}
+        <form method="post" action="/channels/{{ ch.slug }}/auth/tiktok" style="display:flex; flex-direction:column; gap:8px; margin:0;">
+          <input type="password" name="access_token" placeholder="Paste TikTok access token" required />
+          <div class="channel-actions-row">
+            <button type="submit" class="btn-secondary btn-sm">Save Token</button>
+            <button type="submit" form="delete-ch-{{ ch.slug }}" class="btn-danger btn-sm">Delete</button>
+          </div>
+        </form>
+        <form id="delete-ch-{{ ch.slug }}" method="post" action="/channels/{{ ch.slug }}/delete" style="display:none;" onsubmit="return confirm('Delete channel {{ ch.slug }}?');"></form>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</section>
+{% else %}
 <div class="card">
-  <h2>Add Channel</h2>
-  <form method="post" action="/channels/add" style="display:grid; gap:0.85rem;">
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:0.75rem;">
-      <div>
-        <label class="muted">Display Name</label>
-        <input type="text" name="display_name" placeholder="My YouTube Channel" required />
+  <div class="empty-state">
+    <div class="empty-state-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <line x1="19" y1="8" x2="19" y2="14" />
+        <line x1="22" y1="11" x2="16" y2="11" />
+      </svg>
+    </div>
+    <h3>No channels registered yet</h3>
+    <p>Add your first YouTube or TikTok channel below. Credentials stay strictly on local disk and are never returned in API or MCP responses.</p>
+  </div>
+</div>
+{% endif %}
+
+<!-- Add Channel Card -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title-row">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" />
+        <line x1="12" y1="8" x2="12" y2="16" />
+        <line x1="8" y1="12" x2="16" y2="12" />
+      </svg>
+      <h2>Add Channel</h2>
+    </div>
+    <span class="field-hint">Credentials are stored locally with 0600 permissions</span>
+  </div>
+  <form method="post" action="/channels/add" style="display:flex; flex-direction:column; gap:14px;">
+    <div class="form-grid-3">
+      <div class="field">
+        <label class="field-label" for="add_display_name">Display Name</label>
+        <input id="add_display_name" type="text" name="display_name" placeholder="My YouTube Channel" required />
       </div>
-      <div>
-        <label class="muted">Slug (optional)</label>
-        <input type="text" name="slug" placeholder="auto-generated-if-empty" />
+      <div class="field">
+        <label class="field-label" for="add_slug">Slug <span class="field-hint">(optional)</span></label>
+        <input id="add_slug" type="text" name="slug" placeholder="auto-generated-if-empty" />
       </div>
-      <div>
-        <label class="muted">Platform</label>
-        <select name="platform">
+      <div class="field">
+        <label class="field-label" for="add_platform">Platform</label>
+        <select id="add_platform" name="platform">
           <option value="youtube">YouTube</option>
           <option value="tiktok">TikTok</option>
         </select>
       </div>
-      <div>
-        <label class="muted">Adapter Mode</label>
-        <select name="adapter_mode">
+    </div>
+    <div class="form-grid-3">
+      <div class="field">
+        <label class="field-label" for="add_adapter_mode">Adapter Mode</label>
+        <select id="add_adapter_mode" name="adapter_mode">
           <option value="playwright">Playwright (Day-1, no API audit)</option>
           <option value="api">Official API (headless / Docker)</option>
         </select>
       </div>
-      <div>
-        <label class="muted">TikTok API Mode</label>
-        <select name="publish_mode">
+      <div class="field">
+        <label class="field-label" for="add_publish_mode">TikTok API Mode</label>
+        <select id="add_publish_mode" name="publish_mode">
           <option value="inbox">Inbox (draft)</option>
           <option value="direct">Direct (audited app)</option>
         </select>
       </div>
-      <div>
-        <label class="muted">Daily Quota Limit (optional)</label>
-        <input type="number" name="daily_quota_limit" placeholder="10000" />
+      <div class="field">
+        <label class="field-label" for="add_quota">Daily Quota Limit <span class="field-hint">(optional)</span></label>
+        <input id="add_quota" type="number" name="daily_quota_limit" placeholder="10000" />
       </div>
     </div>
     <div>
-      <button type="submit">Add Channel</button>
+      <button type="submit" class="btn-primary">Add Channel</button>
     </div>
   </form>
 </div>
 
-<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:1.25rem;">
-  <div class="card">
-    <h2>Google Drive Source</h2>
-    <p class="muted">
-      Status:
+<!-- Google Drive + Browser Engine -->
+<div class="two-col-grid">
+  <div class="card" style="margin-bottom:0; display:flex; flex-direction:column; gap:12px;">
+    <div class="card-header" style="margin-bottom:0;">
+      <div class="card-title-row">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+        </svg>
+        <h2>Google Drive Source</h2>
+      </div>
       {% if drive_connected %}
         <span class="pill pill-published">Connected</span>
       {% else %}
         <span class="pill pill-draft">Not Connected</span>
       {% endif %}
-    </p>
+    </div>
     <p class="muted">
-      Upload a Google <strong>Service Account JSON</strong> (remember to share your Drive folder with its <code>client_email</code>) or an OAuth token/client secret JSON.
+      Upload a Google <strong>Service Account JSON</strong> (share your Drive folder with its <code>client_email</code>) or an OAuth token/client secret JSON.
     </p>
-    <form method="post" action="/auth/drive" enctype="multipart/form-data" style="display:grid; gap:0.65rem;">
-      <input type="file" name="credentials_file" accept=".json" required />
+    <form method="post" action="/auth/drive" enctype="multipart/form-data" style="display:flex; flex-direction:column; gap:10px; margin-top:auto;">
+      <label class="dropzone dropzone--compact" data-dropzone>
+        <input type="file" name="credentials_file" accept=".json" required />
+        <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="17 8 12 3 7 8" />
+          <line x1="12" y1="3" x2="12" y2="15" />
+        </svg>
+        <span class="dropzone-prompt dropzone-text"><strong>Choose Google Drive JSON</strong> or drag &amp; drop</span>
+        <span class="dropzone-file-chip">
+          <span data-dropzone-name></span>
+          <button type="button" class="dropzone-clear" data-dropzone-clear aria-label="Remove file">&times;</button>
+        </span>
+      </label>
       <div>
-        <button type="submit" class="btn-secondary">Connect Google Drive</button>
+        <button type="submit" class="btn-secondary btn-sm">Connect Google Drive</button>
       </div>
     </form>
   </div>
 
-  <div class="card">
-    <h2>Browser Engine (Playwright)</h2>
-    <p class="muted">
+  <div class="card" style="margin-bottom:0; display:flex; flex-direction:column; gap:12px;">
+    <div class="card-header" style="margin-bottom:0;">
+      <div class="card-title-row">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="2" y1="12" x2="22" y2="12" />
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+        </svg>
+        <h2>Browser Engine (Playwright)</h2>
+      </div>
       {% if browser_readiness.available %}
         <span class="pill pill-published">Ready</span>
       {% else %}
         <span class="pill pill-draft">Not Found</span>
       {% endif %}
-      {{ browser_readiness.message }}
-    </p>
+    </div>
+    <p class="muted">{{ browser_readiness.message }}</p>
     {% if local_gui_allowed and playwright_sdk_installed and not browser_readiness.available %}
-      <form method="post" action="/setup/playwright-install" style="margin:0;">
-        <button type="submit">Download Chromium</button>
+      <form method="post" action="/setup/playwright-install" style="margin:auto 0 0;">
+        <button type="submit" class="btn-primary btn-sm">Download Chromium</button>
       </form>
     {% elif not local_gui_allowed %}
-      <p class="muted">Playwright browser automation runs in desktop/local mode. Docker uses Official API adapters.</p>
+      <p class="field-hint" style="margin-top:auto;">Playwright browser automation runs in desktop/local mode. Docker uses Official API adapters.</p>
     {% endif %}
   </div>
 </div>
 
-<div class="card">
-  <h2>Workspace Preferences</h2>
-  <p class="muted">
-    Active timezone: <strong>{{ timezone }}</strong> (source: <code>{{ prefs.timezone_source }}</code>).
-    Precedence: <code>AGENTPOST_TIMEZONE</code> &gt; SQLite setting &gt; OS timezone &gt; <code>UTC</code>.
-  </p>
-  <form method="post" action="/settings/preferences" style="display:flex; gap:0.85rem; flex-wrap:wrap; align-items:end;">
-    <div style="min-width:240px;">
-      <label class="muted">IANA Timezone</label>
-      <input type="text" name="timezone" value="{{ timezone }}" required placeholder="e.g. America/Bogota, Europe/Madrid, UTC" />
+<!-- MCP Configuration Snippets -->
+<div class="card" data-mcp-tabs>
+  <div class="card-header">
+    <div class="card-title-row">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="16 18 22 12 16 6" />
+        <polyline points="8 6 2 12 8 18" />
+      </svg>
+      <h2>MCP Configuration Snippets</h2>
     </div>
-    <label style="display:inline-flex; gap:0.4rem; align-items:center; width:auto; padding-bottom:0.55rem;">
-      <input type="checkbox" name="playwright_headless" value="1" {% if prefs.playwright_headless %}checked{% endif %} style="width:auto;" />
-      <span>Run Playwright headless</span>
-    </label>
-    <button type="submit" class="btn-secondary">Save Preferences</button>
-  </form>
-</div>
+    <span class="pill pill-scheduled">HTTP {{ mcp_ctx.mcp_http_url }}</span>
+  </div>
 
-<div class="card">
-  <h2>MCP Configuration Snippets</h2>
   {% if mcp_ctx.non_default_port %}
-    <div class="alert">
-      Port 8765 was busy; AgentPost is listening on fallback port <strong>{{ mcp_ctx.active_port }}</strong> (<code>{{ mcp_ctx.mcp_http_url }}</code>).
+    <div class="alert alert--warn">
+      <span>Port 8765 was busy; AgentPost is listening on fallback port <strong>{{ mcp_ctx.active_port }}</strong> (<code>{{ mcp_ctx.mcp_http_url }}</code>).</span>
     </div>
   {% endif %}
+
   {% if mcp_ctx.is_ephemeral_mount %}
-    <div class="alert">
-      Detected ephemeral AppImage / DMG mount. Use Streamable HTTP (<code>{{ mcp_ctx.mcp_http_url }}</code>) below, or install the fixed package (<code>.deb</code> / copy <code>.app</code> to <code>/Applications</code>) for persistent stdio paths.
+    <div class="alert alert--warn">
+      <span>Detected ephemeral AppImage / DMG mount. Use Streamable HTTP (<code>{{ mcp_ctx.mcp_http_url }}</code>) below, or install <code>.deb</code> / copy <code>.app</code> to <code>/Applications</code> for persistent stdio paths.</span>
     </div>
-    <h3>Streamable HTTP (Antigravity / Claude Code / Codex)</h3>
-    <pre>{
+    <div class="code-block">
+      <div class="code-block-header">
+        <span>Streamable HTTP (Antigravity / Claude Code / Codex)</span>
+        <button type="button" class="btn btn-secondary btn-sm" data-copy-target="mcp-code-http">
+          <span data-copy-label>Copy</span>
+        </button>
+      </div>
+      <pre id="mcp-code-http">{
   "mcpServers": {
     "agentpost": {
       "url": "{{ mcp_ctx.mcp_http_url }}"
     }
   }
 }</pre>
+    </div>
   {% else %}
-    <p class="muted">Connect your coding agent via stdio (local) or Streamable HTTP (<code>{{ mcp_ctx.mcp_http_url }}</code>).</p>
+    <p class="muted" style="margin-bottom:10px;">
+      Connect your coding agent over local <code>stdio</code> or Streamable HTTP (<code>{{ mcp_ctx.mcp_http_url }}</code>).
+    </p>
 
-    <h3>Antigravity</h3>
-    <pre>{
+    <div class="mcp-tabs" role="tablist" aria-label="MCP client snippets">
+      <button type="button" class="mcp-tab is-active" data-mcp-tab="antigravity" role="tab">Antigravity</button>
+      <button type="button" class="mcp-tab" data-mcp-tab="claude" role="tab">Claude Code</button>
+      <button type="button" class="mcp-tab" data-mcp-tab="codex" role="tab">OpenAI Codex</button>
+      <button type="button" class="mcp-tab" data-mcp-tab="http" role="tab">Streamable HTTP</button>
+    </div>
+
+    <div class="mcp-panel is-active" data-mcp-panel="antigravity">
+      <div class="code-block">
+        <div class="code-block-header">
+          <span>mcp_config.json · Antigravity</span>
+          <button type="button" class="btn btn-secondary btn-sm" data-copy-target="mcp-code-ag"><span data-copy-label>Copy</span></button>
+        </div>
+        <pre id="mcp-code-ag">{
   "mcpServers": {
     "agentpost": {
       "command": "{{ mcp_ctx.mcp_command }}",
@@ -239,25 +363,86 @@
     }
   }
 }</pre>
+      </div>
+    </div>
 
-    <h3>Claude Code</h3>
-    <pre>claude mcp add agentpost -- {{ mcp_ctx.mcp_command }} mcp</pre>
+    <div class="mcp-panel" data-mcp-panel="claude">
+      <div class="code-block">
+        <div class="code-block-header">
+          <span>CLI · Claude Code</span>
+          <button type="button" class="btn btn-secondary btn-sm" data-copy-target="mcp-code-claude"><span data-copy-label>Copy</span></button>
+        </div>
+        <pre id="mcp-code-claude">claude mcp add agentpost -- {{ mcp_ctx.mcp_command }} mcp</pre>
+      </div>
+    </div>
 
-    <h3>OpenAI Codex</h3>
-    <pre>[mcp_servers.agentpost]
+    <div class="mcp-panel" data-mcp-panel="codex">
+      <div class="code-block">
+        <div class="code-block-header">
+          <span>config.toml · OpenAI Codex</span>
+          <button type="button" class="btn btn-secondary btn-sm" data-copy-target="mcp-code-codex"><span data-copy-label>Copy</span></button>
+        </div>
+        <pre id="mcp-code-codex">[mcp_servers.agentpost]
 command = "{{ mcp_ctx.mcp_command }}"
 args = ["mcp"]</pre>
+      </div>
+    </div>
+
+    <div class="mcp-panel" data-mcp-panel="http">
+      <div class="code-block">
+        <div class="code-block-header">
+          <span>Streamable HTTP Endpoint</span>
+          <button type="button" class="btn btn-secondary btn-sm" data-copy-target="mcp-code-http-std"><span data-copy-label>Copy</span></button>
+        </div>
+        <pre id="mcp-code-http-std">{
+  "mcpServers": {
+    "agentpost": {
+      "url": "{{ mcp_ctx.mcp_http_url }}"
+    }
+  }
+}</pre>
+      </div>
+    </div>
   {% endif %}
 </div>
 
-<div class="card" id="supporter">
-  <h2>Supporter License (Optional)</h2>
-  <p class="muted">
-    Current tier: <strong>{{ license_status.tier }}</strong> — {{ license_status.message }}
-  </p>
-  <form method="post" action="/settings/license" style="display:flex; gap:0.75rem; max-width:520px;">
-    <input type="text" name="license_key" placeholder="Optional Supporter license key" />
-    <button type="submit" class="btn-secondary">Save Key</button>
-  </form>
+<!-- Preferences + Optional Supporter -->
+<div class="two-col-grid">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-header">
+      <h2>Workspace Preferences</h2>
+      <span class="field-hint">source: <code>{{ prefs.timezone_source }}</code></span>
+    </div>
+    <p class="muted" style="margin-bottom:12px;">
+      Active timezone: <strong style="color:var(--text);">{{ timezone }}</strong>. Precedence: <code>AGENTPOST_TIMEZONE</code> &gt; SQLite &gt; OS &gt; <code>UTC</code>.
+    </p>
+    <form method="post" action="/settings/preferences" style="display:flex; flex-direction:column; gap:12px;">
+      <div class="field">
+        <label class="field-label" for="pref_tz">IANA Timezone</label>
+        <input id="pref_tz" type="text" name="timezone" value="{{ timezone }}" required placeholder="e.g. America/Bogota, Europe/Madrid, UTC" />
+      </div>
+      <label class="checkbox-label">
+        <input type="checkbox" name="playwright_headless" value="1" {% if prefs.playwright_headless %}checked{% endif %} />
+        <span>Run Playwright headless</span>
+      </label>
+      <div>
+        <button type="submit" class="btn-secondary btn-sm">Save Preferences</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card" id="supporter" style="margin-bottom:0;">
+    <div class="card-header">
+      <h2>Supporter License (Optional)</h2>
+      <span class="pill {% if license_status.tier == 'supporter' %}pill-published{% else %}pill-draft{% endif %}">{{ license_status.tier }}</span>
+    </div>
+    <p class="muted" style="margin-bottom:12px;">
+      {{ license_status.message }} Core scheduling, MCP, CLI, and all adapters are 100% free under <code>AGPL-3.0-only</code>.
+    </p>
+    <form method="post" action="/settings/license" class="input-row">
+      <input type="text" name="license_key" placeholder="Optional Supporter license key" aria-label="Optional Supporter license key" />
+      <button type="submit" class="btn-secondary btn-sm">Save Key</button>
+    </form>
+  </div>
 </div>
 {% endblock %}

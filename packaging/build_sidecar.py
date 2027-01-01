@@ -88,6 +88,7 @@ def build_pyinstaller_args(
     binary_name = f"agentpost-sidecar-{target_triple}"
     entry_script = repo_root / "src" / "agentpost" / "desktop_entry.py"
     templates_dir = repo_root / "src" / "agentpost" / "web" / "templates"
+    static_dir = repo_root / "src" / "agentpost" / "web" / "static"
     migrations_dir = repo_root / "src" / "agentpost" / "db" / "migrations"
     alembic_ini = repo_root / "alembic.ini"
 
@@ -119,6 +120,8 @@ def build_pyinstaller_args(
         "--add-data",
         f"{alembic_ini}{sep}.",
     ]
+    if static_dir.is_dir():
+        args.extend(["--add-data", f"{static_dir}{sep}agentpost/web/static"])
     for license_doc in ("LICENSE", "LICENSE-NOTICE.md"):
         doc_path = repo_root / license_doc
         if doc_path.exists():

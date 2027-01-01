@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import calendar as pycal
 import contextlib
 import hmac
 import tempfile
 from collections.abc import AsyncIterator, Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
@@ -13,8 +14,11 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from agentpost import __version__
 from agentpost.adapters.registry import build_default_adapter_registry
 from agentpost.config import Settings
 from agentpost.core.errors import AgentPostError, ConflictError, NotFoundError, ValidationError
@@ -26,7 +30,7 @@ from agentpost.core.quota import QuotaTracker, utc_day_key
 from agentpost.core.validation import validate_publication_metadata
 from agentpost.db.engine import create_db_engine, init_db, make_session_factory
 from agentpost.mcp_server import _serialize_channel, _serialize_publication, create_mcp_server
-from agentpost.resources import get_templates_dir
+from agentpost.resources import get_static_dir, get_templates_dir
 from agentpost.sources.registry import build_default_resolver
 from agentpost.web.auth import (
     SESSION_COOKIE_NAME,
@@ -106,7 +110,7 @@ def create_app(
                     with contextlib.suppress(asyncio.CancelledError):
                         await worker_task
 
-    app = FastAPI(title="AgentPost", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="AgentPost", version=__version__, lifespan=lifespan)
     app.state.auth_jobs = auth_jobs
     localhost_guard_enabled = (not settings.api_token) and (
         desktop_mode or is_loopback_host(settings.host)
@@ -114,18 +118,55 @@ def create_app(
     app.add_middleware(LocalhostSecurityMiddleware, enabled=localhost_guard_enabled)
     app.add_middleware(TokenAuthMiddleware, api_token=settings.api_token)
     templates = Jinja2Templates(directory=str(get_templates_dir()))
+    static_dir = get_static_dir()
+    if static_dir.is_dir():
+        app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
     def _base_ctx(request: Request, active_nav: str) -> dict[str, Any]:
         eff_prefs = prefs_service.get_effective()
+        all_pubs = pub_service.list_publications()
+        all_channels = pub_service.list_channels()
+        nav_counts = {
+            "queued": sum(1 for p in all_pubs if p.status == "scheduled"),
+            "attention": sum(
+                1 for p in all_pubs if p.status in {"failed", "needs_review", "paused_quota"}
+            ),
+            "channels": len(all_channels),
+        }
         return {
             "request": request,
             "active_nav": active_nav,
+            "app_version": __version__,
+            "worker_running": start_worker,
+            "nav_counts": nav_counts,
             "timezone": eff_prefs.timezone,
             "prefs": eff_prefs,
             "auth_enabled": bool(settings.api_token),
             "license_status": license_service.get_status(),
             "desktop_mode": desktop_mode,
         }
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+        accept = (request.headers.get("accept") or "").lower()
+        path = request.url.path
+        if (
+            "text/html" in accept
+            and not path.startswith("/api/")
+            and not path.startswith("/mcp")
+            and exc.status_code in {404, 500}
+        ):
+            return templates.TemplateResponse(
+                request,
+                "error.html",
+                {
+                    **_base_ctx(request, ""),
+                    "status_code": exc.status_code,
+                    "detail": exc.detail,
+                },
+                status_code=exc.status_code,
+            )
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
     # --- Health & Auth ---
 
@@ -179,11 +220,57 @@ def create_app(
 
     # --- Web UI (Jinja2 + HTMX) ---
 
+    def _build_calendar_grid(
+        rows: list[dict[str, Any]],
+        *,
+        month_param: str | None,
+        today_local: date,
+    ) -> dict[str, Any]:
+        year, month = today_local.year, today_local.month
+        if month_param:
+            parts = month_param.strip().split("-")
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                y_val, m_val = int(parts[0]), int(parts[1])
+                if 1970 <= y_val <= 2100 and 1 <= m_val <= 12:
+                    year, month = y_val, m_val
+
+        by_day: dict[str, list[dict[str, Any]]] = {}
+        for item in rows:
+            by_day.setdefault(item["local_date"], []).append(item)
+
+        cal = pycal.Calendar(firstweekday=0)  # Monday..Sunday
+        today_str = today_local.isoformat()
+        cells = []
+        for day_dt in cal.itermonthdates(year, month):
+            d_str = day_dt.isoformat()
+            cells.append(
+                {
+                    "date_str": d_str,
+                    "day_num": day_dt.day,
+                    "in_month": day_dt.month == month,
+                    "is_today": d_str == today_str,
+                    "events": by_day.get(d_str, []),
+                }
+            )
+
+        prev_y, prev_m = (year - 1, 12) if month == 1 else (year, month - 1)
+        next_y, next_m = (year + 1, 1) if month == 12 else (year, month + 1)
+        return {
+            "month_str": f"{year:04d}-{month:02d}",
+            "month_label": f"{pycal.month_name[month]} {year}",
+            "prev_month": f"{prev_y:04d}-{prev_m:02d}",
+            "next_month": f"{next_y:04d}-{next_m:02d}",
+            "today_month": f"{today_local.year:04d}-{today_local.month:02d}",
+            "cells": cells,
+        }
+
     @app.get("/", response_class=HTMLResponse)
     def calendar_view(
         request: Request,
         status: str | None = None,
         channel: str | None = None,
+        platform: str | None = None,
+        month: str | None = None,
         msg: str | None = None,
     ) -> HTMLResponse:
         ctx = _base_ctx(request, "calendar")
@@ -193,18 +280,30 @@ def create_app(
             status=status or None,
             channel_slug=channel or None,
         )
+        selected_platform = (platform or "").strip().lower()
+        if selected_platform in {"youtube", "tiktok"}:
+            pubs = [p for p in pubs if p.channel and p.channel.platform == selected_platform]
+        else:
+            selected_platform = ""
+
         rows = []
         for p in pubs:
             local_dt = p.scheduled_at.astimezone(tz)
+            ch = p.channel
             rows.append(
                 {
                     "pub": p,
                     "local_date": local_dt.strftime("%Y-%m-%d"),
                     "local_time": local_dt.strftime("%H:%M"),
-                    "channel_slug": p.channel.slug if p.channel else p.channel_id[:8],
+                    "channel_slug": ch.slug if ch else p.channel_id[:8],
+                    "channel_name": ch.display_name if ch else p.channel_id[:8],
+                    "platform": ch.platform if ch else "youtube",
+                    "adapter_mode": ch.adapter_mode if ch else "",
                 }
             )
         channels = pub_service.list_channels()
+        today_local = datetime.now(tz).date()
+        calendar_grid = _build_calendar_grid(rows, month_param=month, today_local=today_local)
         worker_stats = {
             "queued": sum(1 for p in all_pubs if p.status == "scheduled"),
             "attention": sum(
@@ -213,6 +312,7 @@ def create_app(
             "published": sum(
                 1 for p in all_pubs if p.status in {"scheduled_remote", "published"}
             ),
+            "active_channels": len(channels),
         }
         return templates.TemplateResponse(
             request,
@@ -221,8 +321,11 @@ def create_app(
                 **ctx,
                 "rows": rows,
                 "channels": channels,
+                "calendar_grid": calendar_grid,
                 "selected_status": status or "",
                 "selected_channel": channel or "",
+                "selected_platform": selected_platform,
+                "selected_month": calendar_grid["month_str"],
                 "worker_stats": worker_stats,
                 "message": msg,
             },
@@ -567,6 +670,19 @@ def create_app(
             serialized = _serialize_channel(ch, quota_tracker, day)
             serialized["connected"] = _is_channel_connected(ch)
             serialized["publish_mode"] = (ch.config or {}).get("publish_mode", "inbox")
+            limit = serialized.get("daily_quota_limit")
+            used = serialized.get("quota_used_today", 0) or 0
+            if limit and limit > 0:
+                pct = min(100, round((used / limit) * 100))
+                serialized["quota_pct"] = pct
+                serialized["quota_remaining"] = max(0, limit - used)
+                serialized["quota_level"] = (
+                    "danger" if pct > 85 else ("warn" if pct >= 65 else "ok")
+                )
+            else:
+                serialized["quota_pct"] = None
+                serialized["quota_remaining"] = None
+                serialized["quota_level"] = "ok"
             items.append(serialized)
 
         local_gui = is_local_gui_allowed(settings, desktop_mode=desktop_mode)
