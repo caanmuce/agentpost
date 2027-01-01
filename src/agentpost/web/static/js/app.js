@@ -2,7 +2,6 @@
 (function () {
   "use strict";
 
-  /* ---- Toast Helper ---- */
   function showToast(message) {
     var stack = document.getElementById("toast-stack");
     if (!stack || !message) return;
@@ -12,12 +11,8 @@
     el.textContent = message;
     stack.appendChild(el);
     window.setTimeout(function () {
-      el.style.opacity = "0";
-      el.style.transition = "opacity 180ms ease";
-      window.setTimeout(function () {
-        if (el.parentNode) el.parentNode.removeChild(el);
-      }, 200);
-    }, 2400);
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, 2000);
   }
   window.agentpostToast = showToast;
 
@@ -57,7 +52,7 @@
     navigator.clipboard.writeText(text).then(function () {
       var labelEl = btn.querySelector("[data-copy-label]") || btn;
       var orig = labelEl.textContent;
-      labelEl.textContent = "Copied!";
+      labelEl.textContent = "Copied";
       showToast("Copied to clipboard");
       window.setTimeout(function () {
         labelEl.textContent = orig;
@@ -85,8 +80,9 @@
     gridEl.style.display = mode === "grid" ? "" : "none";
     listEl.style.display = mode === "list" ? "" : "none";
     document.querySelectorAll("[data-cal-view]").forEach(function (btn) {
-      btn.classList.toggle("is-active", btn.getAttribute("data-cal-view") === mode);
-      btn.setAttribute("aria-pressed", btn.getAttribute("data-cal-view") === mode ? "true" : "false");
+      var active = btn.getAttribute("data-cal-view") === mode;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
     });
     try {
       window.localStorage.setItem(VIEW_STORAGE_KEY, mode);
@@ -94,8 +90,7 @@
   }
 
   function initCalendarView() {
-    var gridEl = document.getElementById("calendar-grid-view");
-    if (!gridEl) return;
+    if (!document.getElementById("calendar-grid-view")) return;
     var saved = "grid";
     try {
       saved = window.localStorage.getItem(VIEW_STORAGE_KEY) || "grid";
@@ -111,28 +106,29 @@
     });
   }
 
-  /* ---- File Dropzones ---- */
-  function syncDropzone(zone) {
-    var input = zone.querySelector('input[type="file"]');
-    var nameEl = zone.querySelector("[data-dropzone-name]");
+  /* ---- Compact Inline File Pickers ---- */
+  function syncFilePicker(picker) {
+    var input = picker.querySelector('input[type="file"]');
+    var nameEl = picker.querySelector("[data-file-name]");
     if (!input || !nameEl) return;
+    var placeholder = nameEl.getAttribute("data-placeholder") || "No file selected";
     if (input.files && input.files.length > 0) {
       nameEl.textContent = input.files[0].name;
-      zone.classList.add("has-file");
+      picker.classList.add("has-file");
     } else {
-      nameEl.textContent = "";
-      zone.classList.remove("has-file");
+      nameEl.textContent = placeholder;
+      picker.classList.remove("has-file");
     }
   }
 
-  function initDropzones(root) {
-    (root || document).querySelectorAll("[data-dropzone]").forEach(function (zone) {
-      syncDropzone(zone);
+  function initFilePickers(root) {
+    (root || document).querySelectorAll("[data-file-picker]").forEach(function (picker) {
+      syncFilePicker(picker);
     });
   }
 
-  /* ---- Live Character Counter & Tag/Hashtag Chip Preview ---- */
-  function updateCountersAndChips(root) {
+  /* ---- Live Character Counters & Plain Tag Previews ---- */
+  function updateCountersAndTags(root) {
     var scope = root || document;
     scope.querySelectorAll("[data-char-count]").forEach(function (input) {
       var targetId = input.getAttribute("data-char-count");
@@ -143,9 +139,9 @@
       }
     });
 
-    scope.querySelectorAll("[data-chip-preview]").forEach(function (input) {
-      var targetId = input.getAttribute("data-chip-preview");
-      var mode = input.getAttribute("data-chip-mode") || "comma";
+    scope.querySelectorAll("[data-tag-preview]").forEach(function (input) {
+      var targetId = input.getAttribute("data-tag-preview");
+      var mode = input.getAttribute("data-tag-mode") || "comma";
       var container = document.getElementById(targetId);
       if (!container) return;
       var raw = input.value.trim();
@@ -159,7 +155,7 @@
         var cleaned = part.trim();
         if (!cleaned) return;
         var span = document.createElement("span");
-        span.className = mode === "space" ? "chip chip--accent" : "chip";
+        span.className = "tag-item";
         span.textContent = cleaned;
         container.appendChild(span);
       });
@@ -182,8 +178,7 @@
         if (!document.body.contains(el)) return;
         fetch(url, { headers: { Accept: "text/html" }, credentials: "same-origin" })
           .then(function (resp) {
-            if (!resp.ok) return null;
-            return resp.text();
+            return resp.ok ? resp.text() : null;
           })
           .then(function (html) {
             if (!html || !document.body.contains(el)) return;
@@ -200,15 +195,14 @@
     });
   }
 
-  /* ---- Global Event Delegation ---- */
+  /* ---- Delegated Listeners ---- */
   document.addEventListener("click", function (ev) {
     var target = ev.target;
 
-    var menuBtn = target.closest("[data-sidebar-toggle]");
-    if (menuBtn) {
+    if (target.closest("[data-sidebar-toggle]")) {
       ev.preventDefault();
-      var sidebar = document.getElementById("app-sidebar");
-      setSidebarOpen(!sidebar || !sidebar.classList.contains("is-open"));
+      var sb = document.getElementById("app-sidebar");
+      setSidebarOpen(!sb || !sb.classList.contains("is-open"));
       return;
     }
 
@@ -239,9 +233,7 @@
     if (copyBtn) {
       ev.preventDefault();
       var sourceEl = document.getElementById(copyBtn.getAttribute("data-copy-target"));
-      if (sourceEl) {
-        window.agentpostCopyText(copyBtn, sourceEl.textContent || "");
-      }
+      if (sourceEl) window.agentpostCopyText(copyBtn, sourceEl.textContent || "");
       return;
     }
 
@@ -249,70 +241,42 @@
     if (tabBtn) {
       ev.preventDefault();
       var tabId = tabBtn.getAttribute("data-mcp-tab");
-      var wrapper = tabBtn.closest("[data-mcp-tabs]");
-      if (!wrapper) return;
-      wrapper.querySelectorAll("[data-mcp-tab]").forEach(function (b) {
+      var wrap = tabBtn.closest("[data-mcp-tabs]");
+      if (!wrap) return;
+      wrap.querySelectorAll("[data-mcp-tab]").forEach(function (b) {
         b.classList.toggle("is-active", b === tabBtn);
       });
-      wrapper.querySelectorAll("[data-mcp-panel]").forEach(function (p) {
+      wrap.querySelectorAll("[data-mcp-panel]").forEach(function (p) {
         p.classList.toggle("is-active", p.getAttribute("data-mcp-panel") === tabId);
       });
       return;
     }
 
-    var clearBtn = target.closest("[data-dropzone-clear]");
+    var clearBtn = target.closest("[data-file-clear]");
     if (clearBtn) {
       ev.preventDefault();
-      ev.stopPropagation();
-      var zone = clearBtn.closest("[data-dropzone]");
-      if (zone) {
-        var fileInput = zone.querySelector('input[type="file"]');
-        if (fileInput) fileInput.value = "";
-        syncDropzone(zone);
+      var picker = clearBtn.closest("[data-file-picker]");
+      if (picker) {
+        var inp = picker.querySelector('input[type="file"]');
+        if (inp) inp.value = "";
+        syncFilePicker(picker);
       }
       return;
     }
   });
 
   document.addEventListener("change", function (ev) {
-    var target = ev.target;
-    if (target.matches('[data-dropzone] input[type="file"]')) {
-      syncDropzone(target.closest("[data-dropzone]"));
+    if (ev.target.matches('[data-file-picker] input[type="file"]')) {
+      syncFilePicker(ev.target.closest("[data-file-picker]"));
     }
   });
 
   document.addEventListener("input", function (ev) {
-    var target = ev.target;
-    if (target.matches("[data-cal-search]")) {
-      applyCalendarSearch(target.value);
+    if (ev.target.matches("[data-cal-search]")) {
+      applyCalendarSearch(ev.target.value);
     }
-    if (target.matches("[data-char-count], [data-chip-preview]")) {
-      updateCountersAndChips(document);
-    }
-  });
-
-  document.addEventListener("dragover", function (ev) {
-    var zone = ev.target.closest && ev.target.closest("[data-dropzone]");
-    if (zone) {
-      ev.preventDefault();
-      zone.classList.add("is-dragover");
-    }
-  });
-
-  document.addEventListener("dragleave", function (ev) {
-    var zone = ev.target.closest && ev.target.closest("[data-dropzone]");
-    if (zone) zone.classList.remove("is-dragover");
-  });
-
-  document.addEventListener("drop", function (ev) {
-    var zone = ev.target.closest && ev.target.closest("[data-dropzone]");
-    if (!zone) return;
-    ev.preventDefault();
-    zone.classList.remove("is-dragover");
-    var fileInput = zone.querySelector('input[type="file"]');
-    if (fileInput && ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length > 0) {
-      fileInput.files = ev.dataTransfer.files;
-      syncDropzone(zone);
+    if (ev.target.matches("[data-char-count], [data-tag-preview]")) {
+      updateCountersAndTags(document);
     }
   });
 
@@ -323,8 +287,8 @@
   function initAll(root) {
     revealTauriButtons(root);
     initCalendarView();
-    initDropzones(root);
-    updateCountersAndChips(root);
+    initFilePickers(root);
+    updateCountersAndTags(root);
     initOfflinePolling(root);
   }
 

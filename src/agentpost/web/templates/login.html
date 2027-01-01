@@ -1,31 +1,31 @@
 {% extends "base.html" %}
-{% block title %}Sign In · AgentPost{% endblock %}
+{% block title %}Sign in · AgentPost{% endblock %}
 {% block auth_content %}
-<div class="card" style="width:100%; max-width:400px; margin:0; padding:26px;">
-  <div style="display:flex; align-items:center; gap:10px; margin-bottom:16px;">
+<div style="width:100%; max-width:360px; background:var(--bg-panel); border:1px solid var(--line); border-radius:var(--r-lg); padding:22px;">
+  <div style="display:flex; align-items:center; gap:9px; margin-bottom:14px;">
     <span class="brand-mark" aria-hidden="true">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
         <path d="M8 5.5v13l10.5-6.5L8 5.5z" fill="#ffffff" />
       </svg>
     </span>
     <div>
-      <h1 style="font-size:18px;">Sign In to AgentPost</h1>
-      <div class="field-hint">v{{ app_version }} · AGPL-3.0-only</div>
+      <h1>AgentPost</h1>
+      <div class="ink-3 mono">v{{ app_version }} · AGPL-3.0-only</div>
     </div>
   </div>
 
-  <p class="muted" style="margin-bottom:16px;">Enter your <code>AGENTPOST_API_TOKEN</code> to access the workspace.</p>
+  <p class="ink-2" style="margin-bottom:14px; font-size:12.5px;">Enter <code>AGENTPOST_API_TOKEN</code> to continue.</p>
 
   {% if error %}
-    <div class="alert alert--error" role="alert">{{ error }}</div>
+    <div class="notice notice--inline notice--error" role="alert">{{ error }}</div>
   {% endif %}
 
-  <form method="post" action="/login" style="display:flex; flex-direction:column; gap:14px;">
+  <form method="post" action="/login" style="display:flex; flex-direction:column; gap:12px;">
     <div class="field">
-      <label class="field-label" for="login_token">API Token</label>
-      <input id="login_token" type="password" name="token" placeholder="Paste your API token" required autofocus />
+      <label class="field-label" for="login_token">API token</label>
+      <input id="login_token" type="password" name="token" placeholder="API token" required autofocus />
     </div>
-    <button type="submit" class="btn-primary" style="width:100%; padding:10px;">Sign In</button>
+    <button type="submit" class="btn-primary" style="width:100%;">Sign in</button>
   </form>
 </div>
 {% endblock %}
