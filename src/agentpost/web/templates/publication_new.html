@@ -99,13 +99,89 @@
     </div>
   </div>
 
-  <!-- Fixed Right Column (296px, 1px left border) -->
-  <aside class="split-side" aria-label="Publishing parameters">
+  <!-- Fixed Right Column (328px, 1px left border) -->
+  <aside class="split-side" aria-label="Publishing parameters and preview">
+    <!-- Live Uploaded Video Preview -->
+    <div class="preview-box" data-video-preview>
+      <div class="preview-header">
+        <span class="preview-title">Upload preview</span>
+        <span id="preview-format-badge" class="preview-badge">YouTube · 16:9</span>
+      </div>
+
+      <!-- YouTube Long-form 16:9 Feed Card -->
+      <div id="preview-youtube-long" class="preview-yt">
+        <div class="preview-thumb-16x9">
+          <img class="preview-thumb-img" alt="Thumbnail preview" data-preview-thumb-img />
+          <div class="preview-placeholder" data-preview-placeholder>
+            <span class="preview-play-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor" style="width:12px; height:12px; color:var(--yt);">
+                <polygon points="8 5 19 12 8 19 8 5" />
+              </svg>
+            </span>
+            <span id="pv-yt-filename" class="preview-filename">16:9 thumbnail preview</span>
+          </div>
+          <span class="preview-duration">16:9</span>
+        </div>
+        <div class="preview-yt-body">
+          <span id="pv-yt-avatar" class="preview-avatar" aria-hidden="true">A</span>
+          <div class="preview-yt-meta">
+            <div id="pv-yt-title" class="preview-yt-title">Untitled video</div>
+            <div id="pv-yt-sub" class="preview-yt-sub">Channel · Public</div>
+            <div id="pv-yt-desc" class="preview-yt-desc">No description yet.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Vertical 9:16 Preview (YouTube Shorts & TikTok) -->
+      <div id="preview-vertical-box" class="preview-vertical-wrap" style="display:none;">
+        <div class="preview-vertical">
+          <img class="preview-thumb-img" alt="Vertical thumbnail preview" data-preview-thumb-img />
+          <div class="preview-vertical-top">
+            <span id="pv-v-platform">Shorts</span>
+            <span class="mono ink-3" style="font-size:10px;">9:16</span>
+          </div>
+          <div class="preview-placeholder" data-preview-placeholder>
+            <span class="preview-play-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor" style="width:12px; height:12px;">
+                <polygon points="8 5 19 12 8 19 8 5" />
+              </svg>
+            </span>
+            <span id="pv-v-filename" class="preview-filename" style="max-width:168px;">9:16 vertical preview</span>
+          </div>
+          <div class="preview-vertical-rail" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" /></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><line x1="8.59" y1="13.51" x2="15.42" y2="17.49" /><line x1="15.41" y1="6.51" x2="8.59" y2="10.49" /></svg>
+          </div>
+          <div class="preview-vertical-overlay">
+            <div id="pv-v-handle" class="preview-vertical-handle">@channel</div>
+            <div id="pv-v-caption" class="preview-vertical-caption">Untitled video</div>
+            <div id="pv-v-tags" class="preview-vertical-tags"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="file-picker" data-file-picker>
+        <label class="file-picker-btn" style="padding:4px 8px; font-size:11.5px;">
+          <input type="file" accept="image/jpeg,image/png,image/webp" data-thumb-preview-file />
+          <span>Preview image…</span>
+        </label>
+        <span class="file-picker-name" data-file-name data-placeholder="Client-side only" style="font-size:11px;">Client-side only</span>
+        <button type="button" class="file-picker-clear" data-file-clear aria-label="Clear preview image">&times;</button>
+      </div>
+    </div>
+
+    <hr class="section-divider" />
+
     <div class="field">
       <label class="field-label" for="pub_channel">Channel</label>
       <select id="pub_channel" name="channel_slug" required>
         {% for ch in channels %}
-          <option value="{{ ch.slug }}" {% if form.get('channel_slug') == ch.slug %}selected{% endif %}>
+          <option value="{{ ch.slug }}"
+                  data-name="{{ ch.display_name }}"
+                  data-slug="{{ ch.slug }}"
+                  data-platform="{{ ch.platform }}"
+                  {% if form.get('channel_slug') == ch.slug %}selected{% endif %}>
             {{ ch.display_name }} — {% if ch.platform == 'youtube' %}YouTube{% else %}TikTok{% endif %} ({{ ch.adapter_mode }})
           </option>
         {% endfor %}

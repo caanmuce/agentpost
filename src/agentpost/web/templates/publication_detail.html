@@ -2,7 +2,7 @@
 {% block title %}{{ pub.title }} · AgentPost{% endblock %}
 {% block header_title %}{{ pub.title }}{% endblock %}
 {% block header_meta %}
-  <span class="status-text status-text--{{ pub.status }}">{{ pub.status }}</span>
+  <span class="status-text status-text--{{ pub.status }}">{{ pub.status|status_label }}</span>
 {% endblock %}
 {% block header_actions %}
   <a href="/" class="btn btn-secondary btn-xs">&larr; Calendar</a>
@@ -39,7 +39,12 @@
 <div class="split-layout">
   <div class="split-main">
     <div class="steps-inline" aria-label="Upload steps">
-      {% for step in ["video_uploaded", "thumbnail_set", "captions_uploaded", "metadata_updated"] %}
+      {% for step, step_label in [
+        ("video_uploaded", "Video uploaded"),
+        ("thumbnail_set", "Thumbnail set"),
+        ("captions_uploaded", "Captions uploaded"),
+        ("metadata_updated", "Metadata updated"),
+      ] %}
         {% set done = step in (pub.steps_completed or []) %}
         <span class="step-item {% if done %}step-item--done{% endif %}">
           {% if done %}
@@ -47,7 +52,7 @@
           {% else %}
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7" /></svg>
           {% endif %}
-          <span>{{ step }}</span>
+          <span>{{ step_label }}</span>
         </span>
       {% endfor %}
     </div>
@@ -91,7 +96,7 @@
             <tr>
               <td class="mono tabular" style="font-size:11.5px;">{{ run.started_at.isoformat() }}</td>
               <td class="mono">{{ run.adapter }}</td>
-              <td><span class="status-text status-text--{{ run.outcome }}">{{ run.outcome }}</span></td>
+              <td><span class="status-text status-text--{{ run.outcome }}">{{ run.outcome|status_label }}</span></td>
               <td class="mono" style="font-size:11.5px;">{{ run.steps_completed }}</td>
               <td class="mono tabular">{{ run.quota_cost }}</td>
               <td class="ink-3">{{ run.error_message or "" }}</td>
@@ -107,12 +112,101 @@
     </div>
   </div>
 
-  <aside class="split-side" aria-label="Asset metadata and logs">
+  <aside class="split-side" aria-label="Upload preview, metadata, and logs">
+    {% set is_vertical = pub.content_type in ["youtube_short", "short", "tiktok"] %}
+    {% set thumb_url = "/publications/" ~ pub.id ~ "/thumbnail" if has_local_thumbnail else "" %}
+    <div class="preview-box"
+         data-video-preview
+         data-content-type="{{ pub.content_type }}"
+         data-channel-name="{{ channel_display_name }}"
+         data-channel-slug="{{ channel_slug }}"
+         data-privacy="{{ pub.privacy }}"
+         data-scheduled="{{ local_display }}"
+         data-hashtags="{{ (pub.hashtags or [])|join(' ') }}"
+         data-video-name="{{ pub.video_source or '' }}">
+      <div class="preview-header">
+        <span class="preview-title">Upload preview</span>
+        <span id="preview-format-badge" class="preview-badge">
+          {% if pub.content_type == 'tiktok' %}TikTok · 9:16{% elif is_vertical %}YouTube Short · 9:16{% else %}YouTube · 16:9{% endif %}
+        </span>
+      </div>
+
+      <!-- YouTube Long-form 16:9 Card -->
+      <div id="preview-youtube-long" class="preview-yt" {% if is_vertical %}style="display:none;"{% endif %}>
+        <div class="preview-thumb-16x9">
+          <img class="preview-thumb-img {% if has_local_thumbnail %}is-visible{% endif %}"
+               {% if has_local_thumbnail %}src="{{ thumb_url }}" data-server-src="{{ thumb_url }}"{% endif %}
+               alt="Thumbnail preview for {{ pub.title }}"
+               data-preview-thumb-img />
+          <div class="preview-placeholder"
+               data-preview-placeholder
+               data-has-server-thumb="{{ '1' if has_local_thumbnail else '0' }}"
+               {% if has_local_thumbnail %}style="display:none;"{% endif %}>
+            <span class="preview-play-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor" style="width:12px; height:12px; color:var(--yt);">
+                <polygon points="8 5 19 12 8 19 8 5" />
+              </svg>
+            </span>
+            <span id="pv-yt-filename" class="preview-filename">{{ pub.video_source or "16:9 thumbnail preview" }}</span>
+          </div>
+          <span class="preview-duration">16:9</span>
+        </div>
+        <div class="preview-yt-body">
+          <span id="pv-yt-avatar" class="preview-avatar" aria-hidden="true">{{ channel_display_name[:1]|upper }}</span>
+          <div class="preview-yt-meta">
+            <div id="pv-yt-title" class="preview-yt-title">{{ pub.title }}</div>
+            <div id="pv-yt-sub" class="preview-yt-sub">{{ channel_display_name }} · {{ pub.privacy|capitalize }} · {{ local_display }}</div>
+            <div id="pv-yt-desc" class="preview-yt-desc">{{ pub.description or "No description yet." }}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Vertical 9:16 Preview (YouTube Shorts & TikTok) -->
+      <div id="preview-vertical-box" class="preview-vertical-wrap" {% if not is_vertical %}style="display:none;"{% endif %}>
+        <div class="preview-vertical">
+          <img class="preview-thumb-img {% if has_local_thumbnail %}is-visible{% endif %}"
+               {% if has_local_thumbnail %}src="{{ thumb_url }}" data-server-src="{{ thumb_url }}"{% endif %}
+               alt="Vertical thumbnail preview for {{ pub.title }}"
+               data-preview-thumb-img />
+          <div class="preview-vertical-top">
+            <span id="pv-v-platform" style="color:{% if pub.content_type == 'tiktok' %}var(--tt){% else %}var(--yt){% endif %};">
+              {% if pub.content_type == 'tiktok' %}TikTok{% else %}Shorts{% endif %}
+            </span>
+            <span class="mono ink-3" style="font-size:10px;">9:16</span>
+          </div>
+          <div class="preview-placeholder"
+               data-preview-placeholder
+               data-has-server-thumb="{{ '1' if has_local_thumbnail else '0' }}"
+               {% if has_local_thumbnail %}style="display:none;"{% endif %}>
+            <span class="preview-play-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor" style="width:12px; height:12px;">
+                <polygon points="8 5 19 12 8 19 8 5" />
+              </svg>
+            </span>
+            <span id="pv-v-filename" class="preview-filename" style="max-width:168px;">{{ pub.video_source or "9:16 vertical preview" }}</span>
+          </div>
+          <div class="preview-vertical-rail" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" /></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><line x1="8.59" y1="13.51" x2="15.42" y2="17.49" /><line x1="15.41" y1="6.51" x2="8.59" y2="10.49" /></svg>
+          </div>
+          <div class="preview-vertical-overlay">
+            <div id="pv-v-handle" class="preview-vertical-handle">@{{ channel_slug }}</div>
+            <div id="pv-v-caption" class="preview-vertical-caption">{{ pub.description if pub.content_type == 'tiktok' and pub.description else pub.title }}</div>
+            <div id="pv-v-tags" class="preview-vertical-tags">{{ (pub.hashtags or [])|join(' ') }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <hr class="section-divider" />
+
     <div>
       <h3 style="margin-bottom:8px;">Metadata</h3>
+      <div class="kv-row"><span class="ink-3">Channel</span><span>{{ channel_display_name }}</span></div>
       <div class="kv-row"><span class="ink-3">Key</span><span class="mono" style="font-size:11.5px;">{{ pub.idempotency_key }}</span></div>
-      <div class="kv-row"><span class="ink-3">Type</span><span class="mono">{{ pub.content_type }}</span></div>
-      <div class="kv-row"><span class="ink-3">Privacy</span><span>{{ pub.privacy }}</span></div>
+      <div class="kv-row"><span class="ink-3">Type</span><span class="mono">{{ pub.content_type|content_type_label }}</span></div>
+      <div class="kv-row"><span class="ink-3">Privacy</span><span>{{ pub.privacy|capitalize }}</span></div>
       <div class="kv-row"><span class="ink-3">Language</span><span class="mono">{{ pub.language }}</span></div>
       <div class="kv-row"><span class="ink-3">Attempts</span><span class="mono tabular">{{ pub.attempts }} / {{ pub.max_attempts }}</span></div>
       <div class="kv-row"><span class="ink-3">Remote ID</span><span class="mono">{{ pub.remote_video_id or "—" }}</span></div>

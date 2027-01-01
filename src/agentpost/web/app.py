@@ -6,14 +6,14 @@ import contextlib
 import hmac
 import tempfile
 from collections.abc import AsyncIterator, Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -118,6 +118,30 @@ def create_app(
     app.add_middleware(LocalhostSecurityMiddleware, enabled=localhost_guard_enabled)
     app.add_middleware(TokenAuthMiddleware, api_token=settings.api_token)
     templates = Jinja2Templates(directory=str(get_templates_dir()))
+    _status_labels = {
+        "draft": "Draft",
+        "scheduled": "Scheduled",
+        "uploading": "Uploading",
+        "scheduled_remote": "Scheduled (remote)",
+        "published": "Published",
+        "paused_quota": "Paused (quota)",
+        "needs_review": "Needs review",
+        "failed": "Failed",
+        "canceled": "Canceled",
+    }
+    _content_type_labels = {
+        "youtube_long": "Long",
+        "long": "Long",
+        "youtube_short": "Short",
+        "short": "Short",
+        "tiktok": "TikTok",
+    }
+    templates.env.filters["status_label"] = lambda s: _status_labels.get(
+        str(s), str(s).replace("_", " ").capitalize()
+    )
+    templates.env.filters["content_type_label"] = lambda t: _content_type_labels.get(
+        str(t), str(t)
+    )
     static_dir = get_static_dir()
     if static_dir.is_dir():
         app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -264,6 +288,67 @@ def create_app(
             "cells": cells,
         }
 
+    def _build_calendar_week(
+        rows: list[dict[str, Any]],
+        *,
+        week_param: str | None,
+        month_param: str | None,
+        today_local: date,
+    ) -> dict[str, Any]:
+        anchor = today_local
+        if week_param:
+            with contextlib.suppress(ValueError):
+                anchor = date.fromisoformat(week_param.strip())
+        elif month_param:
+            parts = month_param.strip().split("-")
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                y_val, m_val = int(parts[0]), int(parts[1])
+                if 1970 <= y_val <= 2100 and 1 <= m_val <= 12:
+                    if (y_val, m_val) != (today_local.year, today_local.month):
+                        anchor = date(y_val, m_val, 1)
+
+        monday = anchor - timedelta(days=anchor.weekday())
+        sunday = monday + timedelta(days=6)
+        by_day: dict[str, list[dict[str, Any]]] = {}
+        for item in rows:
+            by_day.setdefault(item["local_date"], []).append(item)
+
+        today_str = today_local.isoformat()
+        days = []
+        for offset in range(7):
+            d = monday + timedelta(days=offset)
+            d_str = d.isoformat()
+            days.append(
+                {
+                    "date_str": d_str,
+                    "weekday_short": pycal.day_abbr[d.weekday()],
+                    "month_short": pycal.month_abbr[d.month],
+                    "day_num": d.day,
+                    "is_today": d_str == today_str,
+                    "events": by_day.get(d_str, []),
+                }
+            )
+
+        if monday.year == sunday.year:
+            week_label = (
+                f"{pycal.month_abbr[monday.month]} {monday.day} – "
+                f"{pycal.month_abbr[sunday.month]} {sunday.day}, {sunday.year}"
+            )
+        else:
+            week_label = (
+                f"{pycal.month_abbr[monday.month]} {monday.day}, {monday.year} – "
+                f"{pycal.month_abbr[sunday.month]} {sunday.day}, {sunday.year}"
+            )
+        today_monday = today_local - timedelta(days=today_local.weekday())
+        return {
+            "week_str": monday.isoformat(),
+            "week_label": week_label,
+            "prev_week": (monday - timedelta(days=7)).isoformat(),
+            "next_week": (monday + timedelta(days=7)).isoformat(),
+            "today_week": today_monday.isoformat(),
+            "days": days,
+        }
+
     @app.get("/", response_class=HTMLResponse)
     def calendar_view(
         request: Request,
@@ -271,6 +356,7 @@ def create_app(
         channel: str | None = None,
         platform: str | None = None,
         month: str | None = None,
+        week: str | None = None,
         msg: str | None = None,
     ) -> HTMLResponse:
         ctx = _base_ctx(request, "calendar")
@@ -304,6 +390,9 @@ def create_app(
         channels = pub_service.list_channels()
         today_local = datetime.now(tz).date()
         calendar_grid = _build_calendar_grid(rows, month_param=month, today_local=today_local)
+        calendar_week = _build_calendar_week(
+            rows, week_param=week, month_param=month, today_local=today_local
+        )
         worker_stats = {
             "total": len(all_pubs),
             "queued": sum(1 for p in all_pubs if p.status == "scheduled"),
@@ -325,10 +414,12 @@ def create_app(
                 "rows": rows,
                 "channels": channels,
                 "calendar_grid": calendar_grid,
+                "calendar_week": calendar_week,
                 "selected_status": status or "",
                 "selected_channel": channel or "",
                 "selected_platform": selected_platform,
                 "selected_month": calendar_grid["month_str"],
+                "selected_week": calendar_week["week_str"],
                 "worker_stats": worker_stats,
                 "message": msg,
             },
@@ -359,13 +450,22 @@ def create_app(
         }
 
     @app.get("/publications/new", response_class=HTMLResponse)
-    def publication_new_form(request: Request) -> HTMLResponse:
+    def publication_new_form(
+        request: Request,
+        date_param: str | None = None,
+    ) -> HTMLResponse:
         ctx = _base_ctx(request, "new")
         channels = pub_service.list_channels()
+        form_defaults: dict[str, str] = {}
+        raw_date = (request.query_params.get("date") or date_param or "").strip()
+        if raw_date:
+            with contextlib.suppress(ValueError):
+                parsed_day = date.fromisoformat(raw_date)
+                form_defaults["scheduled_local"] = f"{parsed_day.isoformat()}T09:00"
         return templates.TemplateResponse(
             request,
             "publication_new.html",
-            {**ctx, "channels": channels, "error": None, "form": {}},
+            {**ctx, "channels": channels, "error": None, "form": form_defaults},
         )
 
     @app.post("/publications/new")
@@ -537,24 +637,73 @@ def create_app(
             status_code=400 if error_msg else 200,
         )
 
+    _THUMB_MEDIA_TYPES = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+    }
+
+    def _resolve_local_thumbnail(raw_source: str | None) -> tuple[Path, str] | None:
+        raw = (raw_source or "").strip()
+        if not raw or raw.startswith(("http://", "https://", "gdrive://")):
+            return None
+        path = Path(raw)
+        if path.suffix.lower() not in _THUMB_MEDIA_TYPES:
+            return None
+        try:
+            resolved = path.expanduser().resolve(strict=True)
+            if not resolved.is_file() or resolved.stat().st_size > 5 * 1024 * 1024:
+                return None
+        except OSError:
+            return None
+        return resolved, _THUMB_MEDIA_TYPES[resolved.suffix.lower()]
+
+    @app.get("/publications/{pub_id}/thumbnail")
+    def publication_thumbnail(pub_id: str):
+        try:
+            pub = pub_service.get_publication(pub_id)
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        resolved = _resolve_local_thumbnail(pub.thumbnail_source)
+        if resolved is None:
+            raise HTTPException(status_code=404, detail="Local thumbnail not available")
+        thumb_path, media_type = resolved
+        return FileResponse(
+            thumb_path,
+            media_type=media_type,
+            headers={"Cache-Control": "private, max-age=60"},
+        )
+
+    def _detail_ctx(request: Request, pub: Any, *, msg: str | None, errors: Any) -> dict[str, Any]:
+        tz = ZoneInfo(pub.timezone)
+        local_dt = pub.scheduled_at.astimezone(tz)
+        ch = pub.channel
+        return {
+            **_base_ctx(request, "calendar"),
+            "pub": pub,
+            "local_iso": local_dt.strftime("%Y-%m-%dT%H:%M"),
+            "local_display": local_dt.strftime("%b %d, %Y · %H:%M"),
+            "channel_display_name": ch.display_name if ch else pub.channel_id[:8],
+            "channel_slug": ch.slug if ch else pub.channel_id[:8],
+            "channel_platform": ch.platform if ch else (
+                "tiktok" if pub.content_type == "tiktok" else "youtube"
+            ),
+            "has_local_thumbnail": _resolve_local_thumbnail(pub.thumbnail_source) is not None,
+            "message": msg,
+            "validation_errors": errors,
+        }
+
     @app.get("/publications/{pub_id}", response_class=HTMLResponse)
     def publication_detail(request: Request, pub_id: str, msg: str | None = None) -> HTMLResponse:
         try:
             pub = pub_service.get_publication(pub_id)
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        tz = ZoneInfo(pub.timezone)
-        local_iso = pub.scheduled_at.astimezone(tz).strftime("%Y-%m-%dT%H:%M")
         return templates.TemplateResponse(
             request,
             "publication_detail.html",
-            {
-                **_base_ctx(request, "calendar"),
-                "pub": pub,
-                "local_iso": local_iso,
-                "message": msg,
-                "validation_errors": None,
-            },
+            _detail_ctx(request, pub, msg=msg, errors=None),
         )
 
     @app.post("/publications/{pub_id}/update")
@@ -584,19 +733,11 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         errors = list(validate_publication_metadata(pub))
         errors.extend(resolver.validate_publication_assets(pub))
-        tz = ZoneInfo(pub.timezone)
-        local_iso = pub.scheduled_at.astimezone(tz).strftime("%Y-%m-%dT%H:%M")
         msg = "Validation passed." if not errors else "Validation found issues."
         return templates.TemplateResponse(
             request,
             "publication_detail.html",
-            {
-                **_base_ctx(request, "calendar"),
-                "pub": pub,
-                "local_iso": local_iso,
-                "message": msg,
-                "validation_errors": errors,
-            },
+            _detail_ctx(request, pub, msg=msg, errors=errors),
         )
 
     @app.post("/publications/{pub_id}/retry")

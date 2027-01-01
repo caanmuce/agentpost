@@ -848,7 +848,7 @@ textarea {
 
 .search-wrap {
   position: relative;
-  width: 210px;
+  width: 228px;
 }
 .search-wrap svg {
   position: absolute;
@@ -894,8 +894,10 @@ textarea {
   gap: 3px;
   min-width: 0;
 }
+.cal-cell:hover { background: #161614; }
 .cal-cell:nth-child(7n) { border-right: none; }
 .cal-cell--outside { background: #10100f; }
+.cal-cell--outside:hover { background: #141412; }
 .cal-cell--outside .cal-day { color: #54534e; }
 
 .cal-cell-head {
@@ -904,6 +906,28 @@ textarea {
   justify-content: space-between;
   margin-bottom: 2px;
 }
+
+.cal-add-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-3);
+  opacity: 0;
+}
+.cal-cell:hover .cal-add-btn,
+.cal-cell:focus-within .cal-add-btn,
+.week-col:hover .cal-add-btn,
+.week-col:focus-within .cal-add-btn {
+  opacity: 1;
+}
+.cal-add-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+.cal-add-btn svg { width: 13px; height: 13px; }
 
 .cal-day {
   font-size: 12px;
@@ -981,6 +1005,107 @@ textarea {
   cursor: pointer;
 }
 .cal-more-btn:hover { color: var(--ink); }
+
+/* ==========================================================================
+   Week View (7 Columns with Readable Full Titles)
+   ========================================================================== */
+
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-height: calc(100vh - 156px);
+}
+
+.week-col {
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.week-col:nth-child(7n) { border-right: none; }
+
+.week-col-head {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-sidebar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.week-col-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.week-col--today .cal-day {
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.week-col-body {
+  padding: 8px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.week-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 8px;
+  border-radius: var(--r-sm);
+  background: var(--bg-event);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--st-scheduled);
+  color: var(--ink);
+  min-width: 0;
+}
+.week-card:hover { background: var(--bg-hover); }
+.week-card--published,
+.week-card--scheduled_remote { border-left-color: var(--st-published); }
+.week-card--needs_review,
+.week-card--paused_quota,
+.week-card--uploading { border-left-color: var(--st-review); }
+.week-card--failed { border-left-color: var(--st-failed); }
+.week-card--draft,
+.week-card--canceled { border-left-color: var(--st-draft); }
+
+.week-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.week-card-title {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.week-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
 
 /* ==========================================================================
    TablePlus-Style List View (38px dense rows, 1px borders)
@@ -1233,7 +1358,7 @@ textarea {
 
 .split-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 296px;
+  grid-template-columns: minmax(0, 1fr) 328px;
   min-height: calc(100vh - var(--topbar-h));
 }
 
@@ -1246,12 +1371,274 @@ textarea {
 }
 
 .split-side {
-  padding: 20px 18px 40px;
+  padding: 18px 18px 40px;
   border-left: 1px solid var(--line);
   background: var(--bg-sidebar);
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+/* ==========================================================================
+   Live Uploaded Video Preview (YouTube 16:9, YouTube Short 9:16, TikTok 9:16)
+   ========================================================================== */
+
+.preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.preview-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.preview-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+/* YouTube Long-form 16:9 Feed Card */
+.preview-yt {
+  background: var(--bg-app);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+.preview-thumb-16x9 {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #181816;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.preview-thumb-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: none;
+}
+.preview-thumb-img.is-visible {
+  display: block;
+}
+
+.preview-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px;
+  text-align: center;
+  color: var(--ink-3);
+}
+
+.preview-play-badge {
+  width: 34px;
+  height: 24px;
+  border-radius: var(--r-sm);
+  background: var(--bg-panel);
+  border: 1px solid var(--line-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-2);
+}
+
+.preview-filename {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-3);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-duration {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(18, 18, 17, 0.88);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.preview-yt-body {
+  padding: 10px;
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+}
+
+.preview-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.preview-yt-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.preview-yt-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.preview-yt-sub {
+  font-size: 11px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.preview-yt-desc {
+  font-size: 11.5px;
+  color: var(--ink-2);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+/* Vertical 9:16 Preview (YouTube Shorts & TikTok) */
+.preview-vertical-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+.preview-vertical {
+  position: relative;
+  width: 204px;
+  aspect-ratio: 9 / 16;
+  background: #181816;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.preview-vertical-top {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink);
+  z-index: 2;
+}
+
+.preview-vertical-rail {
+  position: absolute;
+  right: 8px;
+  bottom: 58px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  opacity: 0.85;
+  z-index: 2;
+}
+.preview-vertical-rail svg { width: 16px; height: 16px; }
+
+.preview-vertical-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 24px 34px 10px 10px;
+  background: linear-gradient(to top, rgba(12, 12, 11, 0.92), rgba(12, 12, 11, 0));
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  z-index: 2;
+}
+
+.preview-vertical-handle {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.preview-vertical-caption {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.preview-vertical-tags {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kbd-hint {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-3);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0 4px;
+  line-height: 1.4;
 }
 
 .form-grid-2 {
@@ -1406,6 +1793,13 @@ textarea {
   }
   .cal-event-time {
     display: none;
+  }
+  .week-grid {
+    grid-template-columns: 1fr;
+    min-height: auto;
+  }
+  .week-col {
+    border-right: none;
   }
   .list-head { display: none; }
   .list-row {
