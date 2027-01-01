@@ -7,15 +7,15 @@ Built for creators who publish frequently without monthly SaaS post caps and wan
 ![AgentPost Demo](docs/assets/agentpost-demo.gif)
 
 <details>
-<summary><strong>More screenshots (Calendar, New Publication, Channels &amp; MCP)</strong></summary>
+<summary><strong>More screenshots (Calendar Grid, List View, New Publication, Channels &amp; MCP)</strong></summary>
 
-| Calendar &amp; Queue | Schedule New Publication |
+| Monthly Calendar Grid | Linear-Style List View |
 | --- | --- |
-| ![Calendar and Queue](docs/assets/calendar.png) | ![New Publication](docs/assets/schedule-new.png) |
+| ![Calendar Grid](docs/assets/calendar.png) | ![Calendar List](docs/assets/calendar-list.png) |
 
-**Channels, Connections &amp; Quota**
-
-![Channels and MCP](docs/assets/channels-mcp.png)
+| Schedule New Publication | Channels, Quota &amp; MCP |
+| --- | --- |
+| ![New Publication](docs/assets/schedule-new.png) | ![Channels and MCP](docs/assets/channels-mcp.png) |
 
 </details>
 
