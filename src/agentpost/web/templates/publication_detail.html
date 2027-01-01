@@ -1,111 +1,170 @@
 {% extends "base.html" %}
 {% block title %}{{ pub.title }} · AgentPost{% endblock %}
-{% block content %}
-<div style="margin-bottom:1rem;">
-  <a href="/">&larr; Back to Calendar</a>
-</div>
+{% block header_title %}Publication Detail{% endblock %}
+{% block header_subtitle %}
+  <span class="topbar-subtitle"><code>{{ pub.idempotency_key }}</code></span>
+{% endblock %}
+{% block header_actions %}
+  <a href="/" class="btn btn-secondary btn-sm">&larr; Back to Calendar</a>
+  <form method="post" action="/publications/{{ pub.id }}/validate" style="margin:0;">
+    <button type="submit" class="btn-secondary btn-sm">Validate</button>
+  </form>
+  {% if pub.status in ["failed", "needs_review", "paused_quota"] %}
+    <form method="post" action="/publications/{{ pub.id }}/retry" style="margin:0;">
+      <button type="submit" class="btn-primary btn-sm">Retry</button>
+    </form>
+  {% endif %}
+  {% if pub.status not in ["uploading", "scheduled_remote", "published", "canceled"] %}
+    <form method="post" action="/publications/{{ pub.id }}/cancel" style="margin:0;" onsubmit="return confirm('Cancel this publication?');">
+      <button type="submit" class="btn-danger btn-sm">Cancel</button>
+    </form>
+  {% endif %}
+{% endblock %}
 
+{% block content %}
 {% if message %}
-  <div class="alert">{{ message }}</div>
+  <div class="alert" role="status">{{ message }}</div>
 {% endif %}
 
 {% if validation_errors is not none %}
-  <div class="card">
-    <h3>Validation Results</h3>
+  <div class="card" style="border-color: {% if validation_errors %}rgba(239,68,68,0.35){% else %}rgba(34,197,94,0.35){% endif %};">
+    <h2 style="margin-bottom:8px;">Validation Results</h2>
     {% if validation_errors %}
-      <ul>
+      <ul style="margin:0; padding-left:18px; color:var(--st-red-text); display:grid; gap:4px;">
         {% for err in validation_errors %}
-          <li style="color:#fca5a5;">{{ err }}</li>
+          <li>{{ err }}</li>
         {% endfor %}
       </ul>
     {% else %}
-      <div style="color:#86efac;">All metadata and asset checks passed.</div>
+      <div style="color:var(--st-green-text);">All metadata and asset checks passed.</div>
     {% endif %}
   </div>
 {% endif %}
 
-<div class="card">
-  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
-    <div>
-      <h1 style="margin-bottom:0.25rem;">{{ pub.title }}</h1>
-      <div class="muted">
-        Key: <code>{{ pub.idempotency_key }}</code> · Type: <code>{{ pub.content_type }}</code> ·
-        Status: <span class="pill pill-{{ pub.status }}">{{ pub.status }}</span>
+<div class="form-layout">
+  <div style="display:flex; flex-direction:column; gap:16px; min-width:0;">
+    <div class="card" style="margin-bottom:0;">
+      <div class="card-header">
+        <div style="min-width:0;">
+          <h1 style="margin-bottom:6px;">{{ pub.title }}</h1>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="pill pill-{{ pub.status }}">{{ pub.status }}</span>
+            <span class="mode-badge">{{ pub.content_type }}</span>
+            {% if pub.remote_url %}
+              <a href="{{ pub.remote_url }}" target="_blank" rel="noopener noreferrer" class="link-accent" style="font-size:12.5px;">Open Remote Video &nearr;</a>
+            {% endif %}
+          </div>
+        </div>
       </div>
+
+      <div class="steps-timeline" aria-label="Upload steps">
+        {% for step in ["video_uploaded", "thumbnail_set", "captions_uploaded", "metadata_updated"] %}
+          {% set done = step in (pub.steps_completed or []) %}
+          <span class="step-badge {% if done %}step-badge--done{% endif %}">
+            {% if done %}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+            {% else %}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8" /></svg>
+            {% endif %}
+            <span>{{ step }}</span>
+          </span>
+        {% endfor %}
+      </div>
+
+      <form method="post" action="/publications/{{ pub.id }}/update" style="display:flex; flex-direction:column; gap:14px; margin-top:18px; padding-top:16px; border-top:1px solid var(--border-subtle);">
+        <div class="field">
+          <label class="field-label" for="edit_title">Title</label>
+          <input id="edit_title" type="text" name="title" value="{{ pub.title }}" required />
+        </div>
+        <div class="field">
+          <label class="field-label" for="edit_sched">Scheduled Time ({{ pub.timezone }})</label>
+          <input id="edit_sched" type="datetime-local" name="scheduled_local" value="{{ local_iso }}" required />
+        </div>
+        <div class="field">
+          <label class="field-label" for="edit_desc">Description</label>
+          <textarea id="edit_desc" name="description" rows="6">{{ pub.description }}</textarea>
+        </div>
+        <div>
+          <button type="submit" class="btn-primary">Save Changes</button>
+        </div>
+      </form>
     </div>
-    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-      <form method="post" action="/publications/{{ pub.id }}/validate" style="margin:0;">
-        <button type="submit" class="btn-secondary">Validate</button>
-      </form>
-      {% if pub.status in ["failed", "needs_review", "paused_quota"] %}
-      <form method="post" action="/publications/{{ pub.id }}/retry" style="margin:0;">
-        <button type="submit">Retry</button>
-      </form>
-      {% endif %}
-      {% if pub.status not in ["uploading", "scheduled_remote", "published", "canceled"] %}
-      <form method="post" action="/publications/{{ pub.id }}/cancel" style="margin:0;">
-        <button type="submit" class="btn-danger">Cancel</button>
-      </form>
-      {% endif %}
+
+    <div class="card" style="margin-bottom:0; overflow-x:auto;">
+      <div class="card-header">
+        <h2>Upload Runs</h2>
+        <span class="field-hint tabular">{{ pub.upload_runs|length }} run{% if pub.upload_runs|length != 1 %}s{% endif %}</span>
+      </div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Started (UTC)</th>
+            <th>Adapter</th>
+            <th>Outcome</th>
+            <th>Steps</th>
+            <th>Quota</th>
+            <th>Error</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for run in pub.upload_runs %}
+          <tr>
+            <td class="mono tabular" style="font-size:12px;">{{ run.started_at.isoformat() }}</td>
+            <td><code>{{ run.adapter }}</code></td>
+            <td><span class="pill pill-{{ run.outcome }}">{{ run.outcome }}</span></td>
+            <td><code>{{ run.steps_completed }}</code></td>
+            <td class="tabular">{{ run.quota_cost }}</td>
+            <td class="muted">{{ run.error_message or "" }}</td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="6" class="muted" style="text-align:center; padding:18px;">No upload runs recorded yet.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
 
-  <form method="post" action="/publications/{{ pub.id }}/update" style="display:grid; gap:0.85rem;">
-    <div>
-      <label class="muted">Title</label>
-      <input type="text" name="title" value="{{ pub.title }}" required />
+  <!-- Right Column: Metadata & Last Error -->
+  <div class="form-sticky">
+    <div class="card" style="margin-bottom:0;">
+      <div class="card-header">
+        <h2>Asset &amp; Remote Info</h2>
+      </div>
+      <div class="summary-row">
+        <span class="muted">Privacy</span>
+        <span>{{ pub.privacy }}</span>
+      </div>
+      <div class="summary-row">
+        <span class="muted">Language</span>
+        <span>{{ pub.language }}</span>
+      </div>
+      <div class="summary-row">
+        <span class="muted">Attempts</span>
+        <span class="tabular">{{ pub.attempts }} / {{ pub.max_attempts }}</span>
+      </div>
+      <div class="summary-row">
+        <span class="muted">Remote ID</span>
+        <code>{{ pub.remote_video_id or "(not uploaded)" }}</code>
+      </div>
+      <div style="margin-top:12px; display:flex; flex-direction:column; gap:6px;">
+        <span class="field-hint">Video Source</span>
+        <code style="word-break:break-all;">{{ pub.video_source or "(none)" }}</code>
+      </div>
     </div>
-    <div>
-      <label class="muted">Scheduled Time ({{ pub.timezone }})</label>
-      <input type="datetime-local" name="scheduled_local" value="{{ local_iso }}" required />
-    </div>
-    <div>
-      <label class="muted">Description</label>
-      <textarea name="description" rows="6">{{ pub.description }}</textarea>
-    </div>
-    <div class="muted">
-      Video: <code>{{ pub.video_source or "(none)" }}</code> ·
-      Remote ID: <code>{{ pub.remote_video_id or "(not uploaded)" }}</code> ·
-      Steps: <code>{{ pub.steps_completed }}</code>
-    </div>
-    {% if pub.last_error %}
-      <div style="color:#fca5a5;">Last error: {{ pub.last_error }}</div>
-    {% endif %}
-    <div>
-      <button type="submit">Save Changes</button>
-    </div>
-  </form>
-</div>
 
-<div class="card">
-  <h2>Upload Runs</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>Started (UTC)</th>
-        <th>Adapter</th>
-        <th>Outcome</th>
-        <th>Steps</th>
-        <th>Quota</th>
-        <th>Error</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for run in pub.upload_runs %}
-      <tr>
-        <td>{{ run.started_at.isoformat() }}</td>
-        <td><code>{{ run.adapter }}</code></td>
-        <td>{{ run.outcome }}</td>
-        <td><code>{{ run.steps_completed }}</code></td>
-        <td>{{ run.quota_cost }}</td>
-        <td class="muted">{{ run.error_message or "" }}</td>
-      </tr>
-      {% else %}
-      <tr>
-        <td colspan="6" class="muted">No upload runs recorded yet.</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+    {% if pub.last_error %}
+    <div class="card" style="margin-bottom:0; border-color:rgba(239,68,68,0.35);">
+      <div class="card-header">
+        <h2 style="color:var(--st-red-text);">Last Error</h2>
+        <button type="button" class="btn btn-secondary btn-sm" data-copy-target="pub-last-error"><span data-copy-label>Copy</span></button>
+      </div>
+      <div class="code-block">
+        <pre id="pub-last-error" style="color:var(--st-red-text); white-space:pre-wrap;">{{ pub.last_error }}</pre>
+      </div>
+    </div>
+    {% endif %}
+  </div>
 </div>
 {% endblock %}

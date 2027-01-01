@@ -176,7 +176,7 @@ class TokenAuthMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         path = request.url.path
-        if path in {"/healthz", "/login"}:
+        if path in {"/healthz", "/login"} or path.startswith("/static/"):
             return await call_next(request)
 
         auth_header = request.headers.get("authorization")

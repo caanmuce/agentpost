@@ -4,221 +4,157 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{% block title %}AgentPost{% endblock %}</title>
-  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
-  <style>
-    :root {
-      --bg: #0c0e12;
-      --surface: #141820;
-      --surface-2: #1b212d;
-      --border: #262e3d;
-      --text: #e6ebf2;
-      --muted: #8b96a8;
-      --accent: #6366f1;
-      --accent-hover: #818cf8;
-      --green: #22c55e;
-      --amber: #f59e0b;
-      --red: #ef4444;
-      --blue: #38bdf8;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      line-height: 1.5;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-    header {
-      border-bottom: 1px solid var(--border);
-      background: var(--surface);
-      padding: 0.85rem 1.5rem;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      color: var(--text);
-      text-decoration: none;
-    }
-    .badge-supporter {
-      font-size: 0.7rem;
-      padding: 0.15rem 0.5rem;
-      border-radius: 999px;
-      background: rgba(99, 102, 241, 0.2);
-      color: #a5b4fc;
-      border: 1px solid rgba(99, 102, 241, 0.45);
-    }
-    nav { display: flex; align-items: center; gap: 1rem; }
-    nav a {
-      color: var(--muted);
-      text-decoration: none;
-      font-size: 0.92rem;
-      padding: 0.35rem 0.65rem;
-      border-radius: 6px;
-    }
-    nav a.active, nav a:hover { color: var(--text); background: var(--surface-2); }
-    main {
-      width: 100%;
-      max-width: 1120px;
-      margin: 0 auto;
-      padding: 1.75rem 1.5rem 3rem;
-      flex: 1;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 1.25rem;
-      margin-bottom: 1.25rem;
-    }
-    h1, h2, h3 { margin-top: 0; letter-spacing: -0.02em; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-    th, td { text-align: left; padding: 0.75rem 0.65rem; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
-    a { color: var(--accent-hover); }
-    .pill {
-      display: inline-block;
-      padding: 0.15rem 0.55rem;
-      border-radius: 999px;
-      font-size: 0.75rem;
-      font-weight: 600;
-      border: 1px solid transparent;
-    }
-    .pill-scheduled, .pill-queued { background: rgba(56, 189, 248, 0.14); color: var(--blue); border-color: rgba(56, 189, 248, 0.3); }
-    .pill-scheduled_remote, .pill-published { background: rgba(34, 197, 94, 0.14); color: var(--green); border-color: rgba(34, 197, 94, 0.3); }
-    .pill-failed, .pill-needs_review { background: rgba(239, 68, 68, 0.14); color: var(--red); border-color: rgba(239, 68, 68, 0.3); }
-    .pill-draft, .pill-canceled, .pill-paused_quota, .pill-uploading { background: rgba(245, 158, 11, 0.14); color: var(--amber); border-color: rgba(245, 158, 11, 0.3); }
-    input, textarea, select {
-      width: 100%;
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 0.55rem 0.75rem;
-      font: inherit;
-    }
-    button, .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      background: var(--accent);
-      color: #fff;
-      border: none;
-      border-radius: 6px;
-      padding: 0.5rem 0.9rem;
-      font: inherit;
-      font-size: 0.88rem;
-      font-weight: 600;
-      cursor: pointer;
-      text-decoration: none;
-    }
-    button:hover, .btn:hover { background: var(--accent-hover); }
-    .btn-secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
-    .btn-danger { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
-    pre {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.9rem;
-      overflow-x: auto;
-      font-size: 0.82rem;
-    }
-    .muted { color: var(--muted); font-size: 0.86rem; }
-    .alert {
-      padding: 0.75rem 1rem;
-      border-radius: 8px;
-      background: rgba(99, 102, 241, 0.12);
-      border: 1px solid rgba(99, 102, 241, 0.35);
-      margin-bottom: 1rem;
-      font-size: 0.9rem;
-    }
-    footer {
-      border-top: 1px solid var(--border);
-      padding: 0.9rem 1.5rem;
-      color: var(--muted);
-      font-size: 0.82rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 0.75rem;
-    }
-  </style>
+  <link rel="stylesheet" href="/static/css/app.css?v={{ app_version }}" />
+  <script src="/static/js/app.js?v={{ app_version }}" defer></script>
 </head>
 <body>
-  <header>
-    <a class="brand" href="/">
-      <span>AgentPost</span>
-      {% if license_status.tier == "supporter" %}
-        <span class="badge-supporter">Supporter</span>
-      {% endif %}
-    </a>
-    <nav>
-      <a href="/" class="{% if active_nav == 'calendar' %}active{% endif %}">Calendar &amp; Queue</a>
-      <a href="/publications/new" class="{% if active_nav == 'new' %}active{% endif %}">+ New Publication</a>
-      <a href="/import" class="{% if active_nav == 'import' %}active{% endif %}">Import Schedule</a>
-      <a href="/channels" class="{% if active_nav == 'channels' %}active{% endif %}">Channels &amp; MCP</a>
-      {% if auth_enabled and active_nav != 'login' %}
-        <form method="post" action="/logout" style="margin:0;">
-          <button type="submit" class="btn-secondary">Sign Out</button>
-        </form>
-      {% endif %}
-    </nav>
-  </header>
+  {% if active_nav == 'login' %}
+  <div class="app-shell--auth">
+    {% block auth_content %}{% endblock %}
+  </div>
+  {% else %}
+  <div class="app-shell">
+    <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
 
-  <main>
-    {% block content %}{% endblock %}
-  </main>
+    <aside id="app-sidebar" class="sidebar" aria-label="Main navigation">
+      <div class="sidebar-header">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <path d="M8 5.5v13l10.5-6.5L8 5.5z" fill="#ffffff" />
+            </svg>
+          </span>
+          <span>AgentPost</span>
+        </a>
+        <span class="version-pill">v{{ app_version }}</span>
+      </div>
 
-  <footer>
-    <span>AgentPost · AGPL-3.0-only · Timezone: {{ timezone }}</span>
-    {% if license_status.tier != "supporter" %}
-      <span>Enjoying unlimited self-hosted scheduling? <a href="/channels#supporter">Support AgentPost</a> (100% optional, never locks features).</span>
-    {% else %}
-      <span>Thank you for supporting AgentPost!</span>
-    {% endif %}
-  </footer>
+      <div class="sidebar-cta">
+        <a class="btn btn-primary" href="/publications/new">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span>Schedule Video</span>
+        </a>
+      </div>
 
-  <script>
-    (function () {
-      function hasTauriDialog() {
-        return Boolean(window.__TAURI__ && window.__TAURI__.dialog && window.__TAURI__.dialog.open);
-      }
-      if (hasTauriDialog()) {
-        document.querySelectorAll('.desktop-browse-btn').forEach(function (btn) {
-          btn.style.display = 'inline-flex';
-        });
-      }
-      window.agentpostPickPath = async function (inputId, directory, extensions) {
-        if (!hasTauriDialog()) return;
-        const opts = { multiple: false, directory: Boolean(directory) };
-        if (!directory && Array.isArray(extensions) && extensions.length > 0) {
-          opts.filters = [{ name: 'Media', extensions: extensions }];
-        }
-        const selected = await window.__TAURI__.dialog.open(opts);
-        if (typeof selected === 'string' && selected.length > 0) {
-          const el = document.getElementById(inputId);
-          if (el) el.value = selected;
-        }
-      };
-      window.agentpostCopyText = function (btn, text) {
-        if (!navigator.clipboard) return;
-        navigator.clipboard.writeText(text).then(function () {
-          const orig = btn.textContent;
-          btn.textContent = 'Copied!';
-          setTimeout(function () { btn.textContent = orig; }, 1500);
-        });
-      };
-    })();
-  </script>
+      <nav class="sidebar-nav" aria-label="Primary">
+        <div class="nav-section-label">Workspace</div>
+        <a href="/" class="nav-item {% if active_nav == 'calendar' %}active{% endif %}">
+          <span class="nav-item-main">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2" />
+              <path d="M16 2v4M8 2v4M3 10h18" />
+            </svg>
+            <span>Calendar &amp; Queue</span>
+          </span>
+          {% if nav_counts.attention > 0 %}
+            <span class="nav-badge nav-badge--warn" title="{{ nav_counts.attention }} need attention">{{ nav_counts.attention }}</span>
+          {% elif nav_counts.queued > 0 %}
+            <span class="nav-badge" title="{{ nav_counts.queued }} scheduled">{{ nav_counts.queued }}</span>
+          {% endif %}
+        </a>
+
+        <a href="/publications/new" class="nav-item {% if active_nav == 'new' %}active{% endif %}">
+          <span class="nav-item-main">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m15 10 4.553-2.276A1 1 0 0 1 21 8.618v6.764a1 1 0 0 1-1.447.894L15 14" />
+              <rect x="3" y="6" width="12" height="12" rx="2" />
+            </svg>
+            <span>New Publication</span>
+          </span>
+        </a>
+
+        <a href="/import" class="nav-item {% if active_nav == 'import' %}active{% endif %}">
+          <span class="nav-item-main">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <span>Import Schedule</span>
+          </span>
+        </a>
+
+        <div class="nav-section-label">Connections</div>
+        <a href="/channels" class="nav-item {% if active_nav == 'channels' %}active{% endif %}">
+          <span class="nav-item-main">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+            </svg>
+            <span>Channels &amp; MCP</span>
+          </span>
+          {% if nav_counts.channels > 0 %}
+            <span class="nav-badge">{{ nav_counts.channels }}</span>
+          {% endif %}
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="worker-card">
+          <div class="worker-card-row">
+            <span class="worker-status">
+              <span class="status-dot {% if worker_running %}status-dot--live{% else %}status-dot--idle{% endif %}" aria-hidden="true"></span>
+              <span>{% if worker_running %}Worker Active{% else %}Worker Standby{% endif %}</span>
+            </span>
+            <span class="field-hint tabular">{{ nav_counts.queued }} due</span>
+          </div>
+          <div class="field-hint" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="Active timezone: {{ timezone }}">
+            TZ: {{ timezone }}
+          </div>
+        </div>
+
+        {% if auth_enabled %}
+          <form method="post" action="/logout" style="margin:0;">
+            <button type="submit" class="btn-secondary btn-sm" style="width:100%;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+              <span>Sign Out</span>
+            </button>
+          </form>
+        {% endif %}
+
+        <div class="sidebar-meta">
+          <span>AgentPost · AGPL-3.0-only</span>
+          {% if license_status.tier == "supporter" %}
+            <span class="badge-supporter">Supporter</span>
+          {% else %}
+            <a href="/channels#supporter" class="link-subtle" style="font-size:11px;">Support AgentPost</a>
+          {% endif %}
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn icon-btn--bordered mobile-menu-btn" data-sidebar-toggle aria-label="Toggle navigation menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" y1="6" x2="20" y2="6" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="18" x2="20" y2="18" />
+            </svg>
+          </button>
+          <div class="topbar-title-group">
+            <span class="topbar-title">{% block header_title %}AgentPost{% endblock %}</span>
+            {% block header_subtitle %}{% endblock %}
+          </div>
+        </div>
+        <div class="topbar-actions">
+          {% block header_actions %}{% endblock %}
+        </div>
+      </header>
+
+      <main class="page-content">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  {% endif %}
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 </body>
 </html>

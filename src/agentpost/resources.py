@@ -19,6 +19,16 @@ def get_templates_dir() -> Path:
     return Path(__file__).resolve().parent / "web" / "templates"
 
 
+def get_static_dir() -> Path:
+    """Resolve static assets directory for both source/wheel and PyInstaller frozen bundles."""
+    meipass = _meipass_root()
+    if meipass is not None:
+        candidate = meipass / "agentpost" / "web" / "static"
+        if candidate.is_dir():
+            return candidate
+    return Path(__file__).resolve().parent / "web" / "static"
+
+
 def get_migrations_dir() -> Path:
     """Resolve Alembic migrations directory for both source/wheel and PyInstaller bundles."""
     meipass = _meipass_root()

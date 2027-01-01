@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ status_code }} · AgentPost{% endblock %}
+{% block header_title %}Error {{ status_code }}{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="empty-state">
+    <div class="empty-state-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" />
+        <line x1="12" y1="8" x2="12" y2="12" />
+        <line x1="12" y1="16" x2="12.01" y2="16" />
+      </svg>
+    </div>
+    <h3>{% if status_code == 404 %}Page or publication not found{% else %}Something went wrong{% endif %}</h3>
+    <p>{{ detail }}</p>
+    <div class="empty-state-actions">
+      <a class="btn btn-primary" href="/">Back to Calendar</a>
+      <a class="btn btn-secondary" href="/channels">Channels &amp; MCP</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
