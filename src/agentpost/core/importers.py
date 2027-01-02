@@ -184,6 +184,7 @@ class ScheduleImporter:
         *,
         fmt: Literal["auto", "json", "csv", "markdown"] = "auto",
         dry_run: bool = True,
+        source_validator: Any = None,
         **opts: Any,
     ) -> ImportReport:
         resolved_fmt = self._detect_format(path) if fmt == "auto" else fmt
@@ -196,7 +197,9 @@ class ScheduleImporter:
         else:
             raise ValidationError(f"Unsupported import format: {resolved_fmt!r}")
 
-        self._apply_items(items, report, dry_run=dry_run)
+        self._apply_items(
+            items, report, dry_run=dry_run, source_validator=source_validator
+        )
         return report
 
     @staticmethod
@@ -216,6 +219,7 @@ class ScheduleImporter:
         report: ImportReport,
         *,
         dry_run: bool,
+        source_validator: Any = None,
     ) -> None:
         channels = {ch.slug: ch for ch in self._service.list_channels()}
         with self._service._session_factory() as db:
@@ -227,6 +231,16 @@ class ScheduleImporter:
                     f"[{item.idempotency_key}] Unknown channel_slug {item.channel_slug!r}"
                 )
                 continue
+            if source_validator is not None:
+                try:
+                    source_validator(item.video_source)
+                    source_validator(item.thumbnail_source)
+                    for sub in item.subtitles or []:
+                        if isinstance(sub, dict):
+                            source_validator(sub.get("source"))
+                except AgentPostError as exc:
+                    report.errors.append(f"[{item.idempotency_key}] {exc}")
+                    continue
             errors = validate_publication_metadata(item)
             if errors:
                 report.errors.append(f"[{item.idempotency_key}] {'; '.join(errors)}")

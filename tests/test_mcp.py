@@ -225,3 +225,119 @@ def test_configure_stdio_logging_routes_logs_and_warnings_to_stderr_never_stdout
         root.setLevel(orig_level)
         warnings.showwarning = orig_showwarning
         logging.captureWarnings(False)
+
+
+def test_mcp_rejects_percent_encoded_file_uri_remote_host_evil_drive_and_data_dir(
+    mcp_env, tmp_path
+):
+    from agentpost.mcp_server import _validate_optional_source_uri
+
+    _, settings, media_dir = mcp_env
+    # 1. file://%2e%2e percent-encoded traversal out of allowed_media_dirs into credentials_dir
+    cred_file = settings.credentials_dir / "yt_secret.json"
+    cred_file.write_text("{}", encoding="utf-8")
+    # Build traversal URI from media_dir to cred_file using %2e%2e
+    encoded_uri = f"file://{media_dir.as_posix()}/%2e%2e/ap_data/credentials/yt_secret.json"
+    with pytest.raises(ValidationError):
+        validate_mcp_file_path(encoded_uri, settings)
+
+    # 2. Remote netloc on file:// URI must be rejected
+    with pytest.raises(ValidationError, match="Remote file:// host"):
+        validate_mcp_file_path("file://evil.example/share/video.mp4", settings)
+
+    # 3. Evil drive.google.com prefix spoofing must be rejected
+    with pytest.raises(ValidationError):
+        _validate_optional_source_uri(
+            "https://drive.google.com.evil.com/file/d/ABC12345/view", settings
+        )
+
+    # Valid Google Drive URIs (including www.drive.google.com) still pass
+    _validate_optional_source_uri("gdrive://ABC12345", settings)
+    _validate_optional_source_uri("https://www.drive.google.com/file/d/ABC12345/view", settings)
+
+    # 4. settings.data_dir (e.g. agentpost.db) must be blocked even when allowed_media_dirs is empty
+    open_settings = Settings(data_dir=tmp_path / "open_ap_data", allowed_media_dirs=[])
+    open_settings.ensure_dirs()
+    db_path = open_settings.data_dir / "agentpost.db"
+    db_path.write_bytes(b"sqlite")
+    with pytest.raises(ValidationError, match="data directory"):
+        validate_mcp_file_path(str(db_path), open_settings)
+
+
+async def test_mcp_import_schedule_blocks_malicious_embedded_asset_paths(mcp_env, tmp_path):
+    server, settings, media_dir = mcp_env
+    secret_file = settings.credentials_dir / "yt_token.json"
+    secret_file.write_text('{"token":"SECRET"}', encoding="utf-8")
+    outside_sub = tmp_path / "outside.srt"
+    outside_sub.write_text("1\n00:00:00,000 --> 00:00:01,000\nHi\n", encoding="utf-8")
+
+    malicious_sched = media_dir / "malicious.json"
+    malicious_sched.write_text(
+        json.dumps(
+            [
+                {
+                    "idempotency_key": "evil-row-1",
+                    "channel_slug": "yt-demo",
+                    "content_type": "youtube_long",
+                    "scheduled_at": "2027-02-10T16:00:00-05:00",
+                    "timezone": "America/Bogota",
+                    "title": "Malicious Video Path",
+                    "description": "Attempts to read credentials via import_schedule",
+                    "video_source": str(secret_file),
+                },
+                {
+                    "idempotency_key": "evil-row-2",
+                    "channel_slug": "yt-demo",
+                    "content_type": "youtube_long",
+                    "scheduled_at": "2027-02-11T16:00:00-05:00",
+                    "timezone": "America/Bogota",
+                    "title": "Malicious Subtitle Path",
+                    "description": "Attempts to read outside allowed_media_dirs",
+                    "video_source": "gdrive://VALID1234",
+                    "subtitles": [{"source": str(outside_sub), "language": "es", "name": "ES"}],
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = _extract_json(
+        await server.call_tool(
+            "import_schedule", {"file_path": str(malicious_sched), "dry_run": False}
+        )
+    )
+    assert result["created"] == 0
+    assert len(result["errors"]) == 2
+    listed = _extract_json(await server.call_tool("list_publications", {}))
+    assert listed["publications"] == []
+
+
+async def test_mcp_validate_publication_revalidates_stored_paths(mcp_env):
+    from datetime import UTC, datetime
+
+    from agentpost.core.publications import PublicationCreate
+
+    server, settings, _ = mcp_env
+    # Simulate a publication created outside MCP pointing to credentials_dir
+    engine = create_db_engine(settings.database_url)
+    sf = make_session_factory(engine)
+    svc = PublicationService(sf)
+    secret_file = settings.credentials_dir / "leaked.json"
+    secret_file.write_text("{}", encoding="utf-8")
+    pub = svc.schedule_publication(
+        PublicationCreate(
+            idempotency_key="bypass-validate-1",
+            channel_slug="yt-demo",
+            content_type="youtube_long",
+            scheduled_at=datetime(2027, 2, 15, 16, 0, tzinfo=UTC),
+            timezone="UTC",
+            title="Stored Unsafe Path",
+            video_source=str(secret_file),
+        )
+    )
+
+    with pytest.raises(Exception) as exc_info:
+        await server.call_tool("validate_publication", {"publication_id": pub.id})
+    combined = f"{exc_info.value} {exc_info.value.__cause__}"
+    assert "credentials" in combined
+

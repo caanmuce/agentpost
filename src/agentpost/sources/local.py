@@ -8,14 +8,19 @@ from agentpost.sources.base import AssetMetadata
 
 
 def _uri_to_local_path(uri: str) -> Path:
-    if uri.startswith("file://"):
-        parsed = urlparse(uri)
+    text = uri.strip()
+    if text.startswith("file://"):
+        parsed = urlparse(text)
+        if parsed.netloc not in {"", "localhost"}:
+            raise ValidationError(
+                f"Remote file:// host {parsed.netloc!r} is not supported; use a local path"
+            )
         raw_path = unquote(parsed.path)
         # Handle Windows file:///C:/... URIs cleanly
         if len(raw_path) >= 3 and raw_path[0] == "/" and raw_path[2] == ":":
             raw_path = raw_path[1:]
-        return Path(raw_path)
-    return Path(uri).expanduser()
+        return Path(raw_path).expanduser()
+    return Path(text).expanduser()
 
 
 class LocalFileSource:
