@@ -255,3 +255,56 @@ def test_utc_datetime_sqlite_lexicographical_format_and_sql_lte_comparison(tmp_p
             ).all()
         )
     assert [p.idempotency_key for p in due] == ["lex-early"]
+
+
+def test_run_migrations_upgrades_preexisting_init_db_and_handles_tilde_and_percent(
+    tmp_path, monkeypatch
+):
+    from agentpost.db.engine import run_migrations
+
+    # 1. Pre-existing populated DB created via init_db() without alembic_version
+    existing_db = tmp_path / "legacy_init.db"
+    legacy_url = f"sqlite:///{existing_db.as_posix()}"
+    engine = create_db_engine(legacy_url)
+    init_db(engine)
+    Session = make_session_factory(engine)
+    with Session() as db:
+        db.add(
+            Channel(
+                slug="legacy-ch",
+                platform="youtube",
+                adapter_mode="api",
+                display_name="Legacy Channel",
+                credentials_ref="legacy.json",
+            )
+        )
+        db.commit()
+    engine.dispose()
+
+    # Must auto-stamp 0001_initial and upgrade cleanly without 'table channels already exists'
+    run_migrations(legacy_url)
+    engine2 = create_db_engine(legacy_url)
+    tables = set(inspect(engine2).get_table_names())
+    assert "alembic_version" in tables
+    with make_session_factory(engine2)() as db:
+        ch = db.execute(text("SELECT slug FROM channels")).scalar_one()
+        assert ch == "legacy-ch"
+    engine2.dispose()
+
+    # 2. Path containing '%' (ConfigParser interpolation trap) and '~' expansion via env.py
+    pct_dir = tmp_path / "dir_100%safe"
+    pct_dir.mkdir()
+    pct_url = f"sqlite:///{(pct_dir / 'app.db').as_posix()}"
+    run_migrations(pct_url)
+    assert (pct_dir / "app.db").is_file()
+
+    # 3. '~' expansion in sqlite:///~/... URL (ignoring AGENTPOST_DATABASE_URL env override)
+    fake_home = tmp_path / "fake_home"
+    fake_home.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
+    ignored_url = f"sqlite:///{(tmp_path / 'ignored.db').as_posix()}"
+    monkeypatch.setenv("AGENTPOST_DATABASE_URL", ignored_url)
+    run_migrations("sqlite:///~/tilde_sub/agentpost.db")
+    assert (fake_home / "tilde_sub" / "agentpost.db").is_file()
+    assert not (tmp_path / "ignored.db").exists()
+
