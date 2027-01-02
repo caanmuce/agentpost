@@ -325,7 +325,11 @@ class YouTubeStudioPlaywrightAdapter:
                 quota_cost=0,
             )
 
-        profile_dir = self._settings.profiles_dir / pub.channel.slug
+        from agentpost.config import resolve_under_dir
+
+        profile_dir = resolve_under_dir(
+            self._settings.profiles_dir, pub.channel.slug, label="channel slug"
+        )
         profile_dir.mkdir(parents=True, exist_ok=True)
         factory = self._playwright_factory or get_sync_playwright()
         steps: list[str] = list(getattr(pub, "steps_completed", None) or [])

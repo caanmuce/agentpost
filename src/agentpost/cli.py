@@ -20,7 +20,7 @@ from agentpost.core.importers import ScheduleImporter
 from agentpost.core.publications import PublicationService
 from agentpost.core.quota import QuotaTracker, utc_day_key
 from agentpost.core.validation import validate_publication_metadata
-from agentpost.db.engine import create_db_engine, init_db, make_session_factory
+from agentpost.db.engine import create_db_engine, init_db, make_session_factory, run_migrations
 from agentpost.mcp_server import run_stdio_mcp
 from agentpost.sources.gdrive import DRIVE_READONLY_SCOPES
 from agentpost.sources.registry import build_default_resolver
@@ -38,8 +38,12 @@ console = Console()
 def _bootstrap(settings: Settings | None = None):
     cfg = settings or get_settings()
     cfg.ensure_dirs()
-    engine = create_db_engine(cfg.database_url)
-    init_db(engine)
+    if ":memory:" in cfg.database_url:
+        engine = create_db_engine(cfg.database_url)
+        init_db(engine)
+    else:
+        run_migrations(cfg.database_url)
+        engine = create_db_engine(cfg.database_url)
     sf = make_session_factory(engine)
     return cfg, sf
 
@@ -158,12 +162,17 @@ def cmd_channel_auth(
         console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
+    from agentpost.config import resolve_under_dir
+
     if ch.adapter_mode == "playwright":
-        open_login_session(ch.platform, cfg.profiles_dir / ch.slug)
+        profile_dir = resolve_under_dir(cfg.profiles_dir, ch.slug, label="channel slug")
+        open_login_session(ch.platform, profile_dir)
         console.print(f"[green]Saved Playwright profile[/green] for {ch.slug}")
         return
 
-    cred_path = cfg.credentials_dir / (ch.credentials_ref or f"{ch.slug}.json")
+    cred_path = resolve_under_dir(
+        cfg.credentials_dir, ch.credentials_ref or f"{ch.slug}.json", label="credentials_ref"
+    )
 
     if ch.platform == "youtube":
         if client_secrets is None:
@@ -373,7 +382,7 @@ def cmd_serve(
 
     from agentpost.db.engine import run_migrations
     from agentpost.web.app import create_app
-    from agentpost.web.auth import validate_bind_security
+    from agentpost.web.auth import is_loopback_host, validate_bind_security
 
     cfg = get_settings()
     is_desktop = desktop or os.environ.get("AGENTPOST_DESKTOP_MODE", "").strip() in {"1", "true"}
@@ -388,7 +397,7 @@ def cmd_serve(
         raise typer.Exit(code=1) from exc
 
     cfg.ensure_dirs()
-    if is_desktop:
+    if ":memory:" not in cfg.database_url:
         run_migrations(cfg.database_url)
 
     shutdown_token = os.environ.get("AGENTPOST_DESKTOP_SHUTDOWN_TOKEN", "").strip() or None
@@ -399,6 +408,10 @@ def cmd_serve(
         if srv is not None:
             srv.should_exit = True
 
+    updates: dict[str, object] = {"host": bind_host, "port": bind_port}
+    if is_desktop and is_loopback_host(bind_host):
+        updates["api_token"] = None
+    cfg = cfg.model_copy(update=updates)
     web_app = create_app(
         cfg,
         start_worker=True,

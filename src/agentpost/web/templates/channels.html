@@ -19,6 +19,7 @@
     <span><strong>{{ active_job.kind }}</strong> ({{ active_job.status }}): {{ active_job.message }}</span>
     {% if active_job.status == 'running' %}
       <form method="post" action="/jobs/{{ active_job.id }}/cancel" style="margin:0;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
         <button type="submit" class="btn-danger btn-xs">Cancel</button>
       </form>
     {% else %}
@@ -70,18 +71,21 @@
             {% if ch.adapter_mode == 'playwright' %}
               {% if local_gui_allowed %}
                 <form method="post" action="/channels/{{ ch.slug }}/auth/playwright" style="margin:0;">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
                   <button type="submit" class="btn-secondary btn-xs">Sign in in browser</button>
                 </form>
               {% else %}
                 <span class="ink-3">Local/Desktop only</span>
               {% endif %}
-              <form method="post" action="/channels/{{ ch.slug }}/delete" style="margin:0;" onsubmit="return confirm('Delete channel {{ ch.slug }}?');">
+              <form method="post" action="/channels/{{ ch.slug }}/delete" style="margin:0;" data-confirm="Delete channel {{ ch.slug }}?">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
                 <button type="submit" class="btn-danger btn-xs">Delete</button>
               </form>
 
             {% elif ch.platform == 'youtube' %}
               {% if local_gui_allowed %}
                 <form method="post" action="/channels/{{ ch.slug }}/auth/youtube" enctype="multipart/form-data" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0; flex:1;">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
                   <div class="file-picker" data-file-picker>
                     <label class="file-picker-btn">
                       <input type="file" name="client_secrets_file" accept=".json" required />
@@ -94,6 +98,7 @@
                 </form>
               {% else %}
                 <form method="post" action="/channels/{{ ch.slug }}/auth/youtube-token" enctype="multipart/form-data" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0; flex:1;">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
                   <div class="file-picker" data-file-picker>
                     <label class="file-picker-btn">
                       <input type="file" name="token_file" accept=".json" required />
@@ -105,16 +110,19 @@
                   <button type="submit" class="btn-secondary btn-xs">Upload token.json</button>
                 </form>
               {% endif %}
-              <form method="post" action="/channels/{{ ch.slug }}/delete" style="margin:0;" onsubmit="return confirm('Delete channel {{ ch.slug }}?');">
+              <form method="post" action="/channels/{{ ch.slug }}/delete" style="margin:0;" data-confirm="Delete channel {{ ch.slug }}?">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
                 <button type="submit" class="btn-danger btn-xs">Delete</button>
               </form>
 
             {% elif ch.platform == 'tiktok' %}
               <form method="post" action="/channels/{{ ch.slug }}/auth/tiktok" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0; flex:1;">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
                 <input type="password" name="access_token" placeholder="TikTok access token" required style="max-width:220px;" />
                 <button type="submit" class="btn-secondary btn-xs">Save token</button>
               </form>
-              <form method="post" action="/channels/{{ ch.slug }}/delete" style="margin:0;" onsubmit="return confirm('Delete channel {{ ch.slug }}?');">
+              <form method="post" action="/channels/{{ ch.slug }}/delete" style="margin:0;" data-confirm="Delete channel {{ ch.slug }}?">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
                 <button type="submit" class="btn-danger btn-xs">Delete</button>
               </form>
             {% endif %}
@@ -135,6 +143,7 @@
     </div>
     <div class="settings-body">
       <form method="post" action="/channels/add" style="display:flex; flex-direction:column; gap:12px;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
         <div class="form-grid-2">
           <div class="field">
             <label class="field-label" for="add_display_name">Display name</label>
@@ -198,6 +207,7 @@
           {% endif %}
         </div>
         <form method="post" action="/auth/drive" enctype="multipart/form-data" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0;">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
           <div class="file-picker" data-file-picker>
             <label class="file-picker-btn">
               <input type="file" name="credentials_file" accept=".json" required />
@@ -223,6 +233,7 @@
         {% if local_gui_allowed and playwright_sdk_installed and not browser_readiness.available %}
           <div>
             <form method="post" action="/setup/playwright-install" style="margin:0;">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
               <button type="submit" class="btn-secondary btn-xs">Download Chromium</button>
             </form>
           </div>
@@ -258,7 +269,7 @@
           <pre><code id="mcp-code-http">{
   "mcpServers": {
     "agentpost": {
-      "url": "{{ mcp_ctx.mcp_http_url }}"
+      "url": {{ mcp_ctx.mcp_http_url | tojson }}
     }
   }
 }</code></pre>
@@ -280,7 +291,7 @@
             <pre><code id="mcp-code-ag">{
   "mcpServers": {
     "agentpost": {
-      "command": "{{ mcp_ctx.mcp_command }}",
+      "command": {{ mcp_ctx.mcp_command | tojson }},
       "args": ["mcp"]
     }
   }
@@ -294,7 +305,7 @@
               <span>Terminal</span>
               <button type="button" class="btn btn-secondary btn-xs" data-copy-target="mcp-code-claude"><span data-copy-label>Copy</span></button>
             </div>
-            <pre><code id="mcp-code-claude">claude mcp add agentpost -- {{ mcp_ctx.mcp_command }} mcp</code></pre>
+            <pre><code id="mcp-code-claude">claude mcp add agentpost -- {{ mcp_ctx.mcp_command_cli }} mcp</code></pre>
           </div>
         </div>
 
@@ -305,7 +316,7 @@
               <button type="button" class="btn btn-secondary btn-xs" data-copy-target="mcp-code-codex"><span data-copy-label>Copy</span></button>
             </div>
             <pre><code id="mcp-code-codex">[mcp_servers.agentpost]
-command = "{{ mcp_ctx.mcp_command }}"
+command = {{ mcp_ctx.mcp_command | tojson }}
 args = ["mcp"]</code></pre>
           </div>
         </div>
@@ -319,7 +330,7 @@ args = ["mcp"]</code></pre>
             <pre><code id="mcp-code-http-std">{
   "mcpServers": {
     "agentpost": {
-      "url": "{{ mcp_ctx.mcp_http_url }}"
+      "url": {{ mcp_ctx.mcp_http_url | tojson }}
     }
   }
 }</code></pre>
@@ -337,6 +348,7 @@ args = ["mcp"]</code></pre>
     </div>
     <div class="settings-body">
       <form method="post" action="/settings/preferences" style="display:flex; flex-direction:column; gap:10px;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
         <div class="field" style="max-width:340px;">
           <label class="field-label" for="pref_tz">IANA timezone</label>
           <input id="pref_tz" type="text" name="timezone" value="{{ timezone }}" required placeholder="America/Bogota, Europe/Madrid, UTC" />
@@ -360,6 +372,7 @@ args = ["mcp"]</code></pre>
     <div class="settings-body">
       <p class="ink-3">{{ license_status.message }}</p>
       <form method="post" action="/settings/license" class="input-row" style="max-width:420px;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
         <input type="text" name="license_key" placeholder="Optional Supporter license key" aria-label="Optional Supporter license key" />
         <button type="submit" class="btn-secondary btn-xs">Save key</button>
       </form>

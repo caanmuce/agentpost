@@ -117,3 +117,16 @@ def test_configure_stdio_logging_reconfigures_utf8_streams(monkeypatch):
         root.setLevel(orig_level)
         warnings.showwarning = orig_showwarning
         logging.captureWarnings(False)
+
+
+def test_tauri_conf_loads_existing_splash_html():
+    import json
+
+    repo_root = Path(__file__).resolve().parent.parent
+    conf_path = repo_root / "desktop" / "src-tauri" / "tauri.conf.json"
+    conf = json.loads(conf_path.read_text(encoding="utf-8"))
+    window = conf["app"]["windows"][0]
+    assert window.get("url") == "splash.html"
+    frontend_dist = (conf_path.parent / conf["build"]["frontendDist"]).resolve()
+    assert (frontend_dist / window["url"]).is_file()
+

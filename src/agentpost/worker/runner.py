@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -17,6 +19,7 @@ from agentpost.core.quota import QuotaTracker, next_utc_midnight, utc_day_key
 from agentpost.db.models import Publication, UploadRun, utc_now
 from agentpost.sources.registry import AssetResolver
 
+logger = logging.getLogger(__name__)
 BASE_BACKOFF_SECONDS = 60
 
 
@@ -57,6 +60,7 @@ class WorkerRunner:
         self._resolver = asset_resolver
         self._quota = quota_tracker
         self._stale_upload_timeout_seconds = stale_upload_timeout_seconds
+        self._run_lock = threading.Lock()
 
     def _recover_stale_uploads(self, now: datetime, *, dry_run: bool) -> int:
         """Move publications stuck in 'uploading' past the threshold to 'needs_review'."""
@@ -101,18 +105,36 @@ class WorkerRunner:
             return len(rows)
 
     def _claim_publication(self, pub_id: str, now: datetime) -> bool:
-        """Atomically transition a publication to 'uploading' to prevent double-processing."""
+        """Atomically transition a due publication to 'uploading' to prevent double-processing."""
         with self._session_factory() as db:
             result = db.execute(
                 update(Publication)
                 .where(
                     Publication.id == pub_id,
                     Publication.status.in_(["scheduled", "paused_quota"]),
+                    (Publication.next_retry_at.is_(None)) | (Publication.next_retry_at <= now),
                 )
                 .values(status="uploading", upload_started_at=now, updated_at=now)
             )
             db.commit()
             return (result.rowcount or 0) == 1
+
+    def _load_publication(self, pub_id: str) -> Publication | None:
+        with self._session_factory() as db:
+            return db.scalar(
+                select(Publication)
+                .options(joinedload(Publication.channel))
+                .where(Publication.id == pub_id)
+            )
+
+    def _release_claim(self, pub_id: str, restore_status: str) -> None:
+        with self._session_factory() as db:
+            row = db.get(Publication, pub_id)
+            if row is not None and row.status == "uploading":
+                row.status = restore_status
+                row.upload_started_at = None
+                row.updated_at = utc_now()
+                db.commit()
 
     def _persist_step(
         self,
@@ -144,6 +166,16 @@ class WorkerRunner:
         limit: int | None = None,
         now: datetime | None = None,
     ) -> RunSummary:
+        with self._run_lock:
+            return self._run_once_locked(dry_run=dry_run, limit=limit, now=now)
+
+    def _run_once_locked(
+        self,
+        *,
+        dry_run: bool = False,
+        limit: int | None = None,
+        now: datetime | None = None,
+    ) -> RunSummary:
         current = (now or utc_now()).astimezone(UTC)
         day_key = utc_day_key(current)
         summary = RunSummary()
@@ -164,29 +196,50 @@ class WorkerRunner:
 
         exhausted_channels: set[str] = set()
 
-        for pub in candidates:
+        for candidate in candidates:
             if limit is not None and summary.processed >= limit:
                 break
-            if pub.next_retry_at is not None and pub.next_retry_at.astimezone(UTC) > current:
+            if (
+                candidate.next_retry_at is not None
+                and candidate.next_retry_at.astimezone(UTC) > current
+            ):
                 continue
 
-            channel = pub.channel
+            channel = candidate.channel
             if channel.id in exhausted_channels:
                 summary.skipped_quota += 1
                 continue
 
             adapter = self._adapters.get(channel.platform, channel.adapter_mode)
-            if not _is_dispatch_eligible(pub, adapter, current):
+            if not _is_dispatch_eligible(candidate, adapter, current):
                 continue
 
-            est_cost = adapter.estimate_quota_cost(pub)
+            est_cost = adapter.estimate_quota_cost(candidate)
             if not self._quota.can_afford(channel, est_cost, day_utc=day_key):
                 exhausted_channels.add(channel.id)
                 summary.skipped_quota += 1
                 continue
 
-            if not dry_run and not self._claim_publication(pub.id, current):
-                continue
+            prior_status = candidate.status
+            pub = candidate
+            if not dry_run:
+                if not self._claim_publication(candidate.id, current):
+                    continue
+                fresh = self._load_publication(candidate.id)
+                if fresh is None:
+                    continue
+                pub = fresh
+                channel = pub.channel
+                adapter = self._adapters.get(channel.platform, channel.adapter_mode)
+                if not _is_dispatch_eligible(pub, adapter, current):
+                    self._release_claim(pub.id, prior_status)
+                    continue
+                fresh_cost = adapter.estimate_quota_cost(pub)
+                if not self._quota.can_afford(channel, fresh_cost, day_utc=day_key):
+                    self._release_claim(pub.id, prior_status)
+                    exhausted_channels.add(channel.id)
+                    summary.skipped_quota += 1
+                    continue
 
             summary.processed += 1
             started_at = current
@@ -255,6 +308,9 @@ class WorkerRunner:
 
             except AmbiguousUploadError as exc:
                 summary.failed += 1
+                if dry_run:
+                    logger.warning("Dry-run ambiguous error for %s: %s", pub.id, exc)
+                    continue
                 self._record_failure(
                     pub.id,
                     adapter.name,
@@ -267,6 +323,9 @@ class WorkerRunner:
 
             except PermanentPlatformError as exc:
                 summary.failed += 1
+                if dry_run:
+                    logger.warning("Dry-run permanent error for %s: %s", pub.id, exc)
+                    continue
                 self._record_failure(
                     pub.id,
                     adapter.name,
@@ -280,6 +339,9 @@ class WorkerRunner:
             except QuotaExceededError as exc:
                 exhausted_channels.add(channel.id)
                 summary.skipped_quota += 1
+                if dry_run:
+                    logger.warning("Dry-run quota error for %s: %s", pub.id, exc)
+                    continue
                 self._record_failure(
                     pub.id,
                     adapter.name,
@@ -292,6 +354,9 @@ class WorkerRunner:
 
             except Exception as exc:
                 summary.failed += 1
+                if dry_run:
+                    logger.warning("Dry-run transient error for %s: %s", pub.id, exc)
+                    continue
                 with self._session_factory() as db:
                     row = db.get(Publication, pub.id)
                     next_attempts = (row.attempts + 1) if row is not None else 1

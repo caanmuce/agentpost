@@ -101,9 +101,18 @@ class YouTubeApiAdapter:
         from google.oauth2.credentials import Credentials
         from googleapiclient.discovery import build
 
+        from agentpost.config import resolve_under_dir
+
         cred_ref = getattr(channel, "credentials_ref", "") or ""
-        token_path = self._settings.credentials_dir / cred_ref
-        if not cred_ref or not token_path.is_file():
+        if not cred_ref:
+            raise ValidationError(
+                f"YouTube credentials not found for channel {channel.slug!r}. "
+                f"Run `agentpost channel auth {channel.slug}` first."
+            )
+        token_path = resolve_under_dir(
+            self._settings.credentials_dir, cred_ref, label="credentials_ref"
+        )
+        if not token_path.is_file():
             raise ValidationError(
                 f"YouTube credentials not found for channel {channel.slug!r}. "
                 f"Run `agentpost channel auth {channel.slug}` first."
@@ -262,8 +271,12 @@ class YouTubeApiAdapter:
 
 def load_json_secret_field(settings: Settings, credentials_ref: str, field: str) -> str:
     """Helper to read a single field from a JSON credential file under credentials_dir."""
-    path = settings.credentials_dir / credentials_ref
-    if not credentials_ref or not path.is_file():
+    from agentpost.config import resolve_under_dir
+
+    if not credentials_ref:
+        raise ValidationError(f"Credentials file not found: {credentials_ref!r}")
+    path = resolve_under_dir(settings.credentials_dir, credentials_ref, label="credentials_ref")
+    if not path.is_file():
         raise ValidationError(f"Credentials file not found: {credentials_ref!r}")
     data = json.loads(path.read_text(encoding="utf-8"))
     val = str(data.get(field) or "").strip()

@@ -6,12 +6,18 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from agentpost.db.engine import expand_sqlite_url
 from agentpost.db.models import Base
 
 config = context.config
 
-if env_db_url := os.environ.get("AGENTPOST_DATABASE_URL"):
-    config.set_main_option("sqlalchemy.url", env_db_url)
+if not config.attributes.get("explicit_url"):
+    if env_db_url := os.environ.get("AGENTPOST_DATABASE_URL"):
+        expanded = expand_sqlite_url(env_db_url)
+        config.set_main_option("sqlalchemy.url", expanded.replace("%", "%%"))
+    elif raw_url := config.get_main_option("sqlalchemy.url"):
+        expanded = expand_sqlite_url(raw_url)
+        config.set_main_option("sqlalchemy.url", expanded.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)

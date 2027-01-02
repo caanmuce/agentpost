@@ -11,6 +11,7 @@
     "windows": [
       {
         "label": "main",
+        "url": "splash.html",
         "title": "AgentPost",
         "width": 1220,
         "height": 820,

@@ -378,3 +378,190 @@ def test_run_once_recovers_stale_uploading_to_needs_review_and_preserves_fresh(e
     assert summary.recovered_stale_uploading == 1
     assert svc.get_publication(stale.id).status == "needs_review"
     assert svc.get_publication(fresh.id).status == "uploading"
+
+
+def test_claim_publication_enforces_next_retry_at_and_reloads_fresh_state_on_concurrent_runs(env):
+    import threading
+
+    sf, svc, quota, resolver, video = env
+    svc.create_channel(
+        slug="yt-1", platform="youtube", adapter_mode="api", display_name="YT", credentials_ref="a"
+    )
+    now = datetime(2027, 1, 10, 12, 0, tzinfo=UTC)
+    pub = svc.schedule_publication(
+        PublicationCreate(
+            idempotency_key="race-1",
+            channel_slug="yt-1",
+            content_type="youtube_long",
+            scheduled_at=now + timedelta(hours=1),
+            timezone="America/Bogota",
+            title="Race Video",
+            video_source=str(video),
+        )
+    )
+
+    # 1. _claim_publication must reject rows whose next_retry_at is in the future
+    with sf() as db:
+        row = db.get(Publication, pub.id)
+        assert row is not None
+        row.next_retry_at = now + timedelta(seconds=60)
+        db.commit()
+
+    reg = AdapterRegistry()
+    reg.register("youtube", "api", _StubAdapter(name="youtube_api"))
+    runner_check = WorkerRunner(sf, reg, resolver, quota)
+    assert runner_check._claim_publication(pub.id, now) is False
+
+    # Reset next_retry_at so the publication is immediately claimable
+    with sf() as db:
+        row = db.get(Publication, pub.id)
+        assert row is not None
+        row.next_retry_at = None
+        db.commit()
+
+    # 2. Two concurrent WorkerRunner instances racing on the same due publication must upload once
+    upload_count = 0
+    count_lock = threading.Lock()
+    entered_publish = threading.Event()
+    release_publish = threading.Event()
+
+    def slow_publish(p, assets, *, dry_run=False, on_step_complete=None):
+        nonlocal upload_count
+        with count_lock:
+            upload_count += 1
+        entered_publish.set()
+        release_publish.wait(timeout=2.0)
+        if on_step_complete:
+            on_step_complete(STEP_VIDEO_UPLOADED, "VID_ONCE", "https://youtu.be/VID_ONCE")
+        return PublishResult(
+            status="scheduled_remote",
+            remote_video_id="VID_ONCE",
+            remote_url="https://youtu.be/VID_ONCE",
+            steps_completed=[STEP_VIDEO_UPLOADED],
+            quota_cost=1600,
+        )
+
+    reg1 = AdapterRegistry()
+    reg1.register("youtube", "api", _StubAdapter(name="youtube_api", behavior=slow_publish))
+    reg2 = AdapterRegistry()
+    reg2.register("youtube", "api", _StubAdapter(name="youtube_api", behavior=slow_publish))
+
+    r1 = WorkerRunner(sf, reg1, resolver, quota)
+    r2 = WorkerRunner(sf, reg2, resolver, quota)
+
+    results = []
+    t1 = threading.Thread(target=lambda: results.append(r1.run_once(now=now)))
+    t2 = threading.Thread(target=lambda: results.append(r2.run_once(now=now)))
+    t1.start()
+    entered_publish.wait(timeout=2.0)
+    t2.start()
+    release_publish.set()
+    t1.join(timeout=5.0)
+    t2.join(timeout=5.0)
+
+    assert upload_count == 1
+    assert sum(s.succeeded for s in results) == 1
+    assert svc.get_publication(pub.id).remote_video_id == "VID_ONCE"
+
+
+def test_run_once_reloads_fresh_publication_after_claim_not_stale_snapshot(env):
+    sf, svc, quota, resolver, video = env
+    svc.create_channel(
+        slug="yt-1", platform="youtube", adapter_mode="api", display_name="YT", credentials_ref="a"
+    )
+    now = datetime(2027, 1, 10, 12, 0, tzinfo=UTC)
+    svc.schedule_publication(
+        PublicationCreate(
+            idempotency_key="stale-snap-1",
+            channel_slug="yt-1",
+            content_type="youtube_long",
+            scheduled_at=now + timedelta(hours=1),
+            timezone="America/Bogota",
+            title="Original Title",
+            video_source=str(video),
+        )
+    )
+
+    seen_remote_ids: list[str | None] = []
+    seen_titles: list[str] = []
+
+    def inspect_publish(p, assets, *, dry_run=False, on_step_complete=None):
+        seen_remote_ids.append(p.remote_video_id)
+        seen_titles.append(p.title)
+        return PublishResult(
+            status="scheduled_remote",
+            remote_video_id=p.remote_video_id or "NEW_VID",
+            remote_url="https://youtu.be/x",
+            steps_completed=[STEP_VIDEO_UPLOADED],
+            quota_cost=50,
+        )
+
+    reg = AdapterRegistry()
+    reg.register("youtube", "api", _StubAdapter(name="youtube_api", behavior=inspect_publish))
+    runner = WorkerRunner(sf, reg, resolver, quota)
+
+    # Simulate another process mutating the row between candidate fetch and _claim_publication
+    orig_claim = runner._claim_publication
+
+    def claim_after_external_edit(pub_id: str, ts: datetime) -> bool:
+        with sf() as db:
+            row = db.get(Publication, pub_id)
+            assert row is not None
+            row.remote_video_id = "EXISTING_VID_FROM_OTHER_WORKER"
+            row.steps_completed = [STEP_VIDEO_UPLOADED]
+            row.title = "Updated Title Before Claim"
+            db.commit()
+        return orig_claim(pub_id, ts)
+
+    runner._claim_publication = claim_after_external_edit  # type: ignore[method-assign]
+    summary = runner.run_once(now=now)
+
+    assert summary.succeeded == 1
+    assert seen_remote_ids == ["EXISTING_VID_FROM_OTHER_WORKER"]
+    assert seen_titles == ["Updated Title Before Claim"]
+
+
+@pytest.mark.parametrize(
+    "exc_factory",
+    [
+        lambda: AmbiguousUploadError("POST timeout"),
+        lambda: PermanentPlatformError("HTTP 400 invalid"),
+        lambda: QuotaExceededError("403 quotaExceeded"),
+        lambda: RuntimeError("Transient failure"),
+    ],
+)
+def test_run_once_dry_run_never_mutates_publication_on_errors(env, exc_factory):
+    sf, svc, quota, resolver, video = env
+    svc.create_channel(
+        slug="yt-1", platform="youtube", adapter_mode="api", display_name="YT", credentials_ref="a"
+    )
+    now = datetime(2027, 1, 10, 12, 0, tzinfo=UTC)
+    pub = svc.schedule_publication(
+        PublicationCreate(
+            idempotency_key="dry-err-1",
+            channel_slug="yt-1",
+            content_type="youtube_long",
+            scheduled_at=now + timedelta(hours=1),
+            timezone="America/Bogota",
+            title="Dry Run Error Test",
+            video_source=str(video),
+        )
+    )
+
+    def raise_err(p, assets, *, dry_run=False, on_step_complete=None):
+        raise exc_factory()
+
+    reg = AdapterRegistry()
+    reg.register("youtube", "api", _StubAdapter(name="youtube_api", behavior=raise_err, cost=0))
+    runner = WorkerRunner(sf, reg, resolver, quota)
+
+    for _ in range(4):
+        runner.run_once(dry_run=True, now=now)
+
+    after = svc.get_publication(pub.id)
+    assert after.status == "scheduled"
+    assert after.attempts == 0
+    assert after.last_error is None
+    assert after.next_retry_at is None
+    assert after.upload_runs == []
+

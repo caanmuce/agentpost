@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import json
 import threading
 import webbrowser
@@ -12,6 +13,20 @@ from agentpost.config import set_secure_file_permissions
 from agentpost.core.errors import ValidationError
 
 MAX_CREDENTIAL_UPLOAD_BYTES = 256 * 1024  # 256 KB
+
+ALLOWED_GOOGLE_AUTH_URIS = frozenset(
+    {
+        "https://accounts.google.com/o/oauth2/auth",
+        "https://accounts.google.com/o/oauth2/v2/auth",
+    }
+)
+ALLOWED_GOOGLE_TOKEN_URIS = frozenset(
+    {
+        "https://oauth2.googleapis.com/token",
+        "https://www.googleapis.com/oauth2/v4/token",
+        "https://accounts.google.com/o/oauth2/token",
+    }
+)
 
 
 def parse_uploaded_json(raw_bytes: bytes, *, label: str) -> dict[str, Any]:
@@ -31,6 +46,19 @@ def parse_uploaded_json(raw_bytes: bytes, *, label: str) -> dict[str, Any]:
     return parsed
 
 
+def _validate_google_uri(
+    raw: Any, *, field_name: str, allowed: frozenset[str]
+) -> None:
+    if raw is None:
+        return
+    uri = str(raw).strip()
+    if uri not in allowed:
+        raise ValidationError(
+            f"Unsupported Google OAuth {field_name}: {uri!r}. "
+            "Only official Google OAuth endpoints are permitted."
+        )
+
+
 def validate_oauth_token_json(data: dict[str, Any]) -> None:
     """Validate minimal fields required for an authorized Google OAuth token.json."""
     has_token = bool(data.get("token") or data.get("refresh_token"))
@@ -40,6 +68,9 @@ def validate_oauth_token_json(data: dict[str, Any]) -> None:
             "Invalid token.json: expected 'client_id', 'client_secret', and 'token' or "
             "'refresh_token'."
         )
+    _validate_google_uri(
+        data.get("token_uri"), field_name="token_uri", allowed=ALLOWED_GOOGLE_TOKEN_URIS
+    )
 
 
 def validate_service_account_json(data: dict[str, Any]) -> str:
@@ -52,6 +83,9 @@ def validate_service_account_json(data: dict[str, Any]) -> str:
         raise ValidationError(
             "Invalid Service Account JSON: missing 'client_email' or 'private_key'."
         )
+    _validate_google_uri(
+        data.get("token_uri"), field_name="token_uri", allowed=ALLOWED_GOOGLE_TOKEN_URIS
+    )
     return client_email
 
 
@@ -62,6 +96,12 @@ def validate_client_secrets_json(data: dict[str, Any]) -> None:
         raise ValidationError(
             "Invalid client_secret.json: expected an 'installed' or 'web' section with 'client_id'."
         )
+    _validate_google_uri(
+        section.get("auth_uri"), field_name="auth_uri", allowed=ALLOWED_GOOGLE_AUTH_URIS
+    )
+    _validate_google_uri(
+        section.get("token_uri"), field_name="token_uri", allowed=ALLOWED_GOOGLE_TOKEN_URIS
+    )
 
 
 def run_cancelable_local_google_oauth(
@@ -74,6 +114,7 @@ def run_cancelable_local_google_oauth(
     """Run a local loopback OAuth callback server that polls cancel_event every 0.5s."""
     from google_auth_oauthlib.flow import Flow
 
+    validate_client_secrets_json(client_config)
     captured: dict[str, str | None] = {"code": None, "error": None, "state": None}
 
     class _CallbackHandler(BaseHTTPRequestHandler):
@@ -105,6 +146,9 @@ def run_cancelable_local_google_oauth(
         include_granted_scopes="true",
         prompt="consent",
     )
+    if not str(auth_url).startswith("https://accounts.google.com/o/oauth2/"):
+        server.server_close()
+        raise ValidationError(f"Refusing to open non-Google OAuth URL: {auth_url!r}")
     webbrowser.open(auth_url)
 
     try:
@@ -117,7 +161,7 @@ def run_cancelable_local_google_oauth(
 
     if captured["error"]:
         raise RuntimeError(f"Google OAuth returned error: {captured['error']}")
-    if captured["state"] and captured["state"] != expected_state:
+    if not captured["state"] or not hmac.compare_digest(captured["state"], expected_state):
         raise RuntimeError("Google OAuth state mismatch.")
 
     flow.fetch_token(code=captured["code"])

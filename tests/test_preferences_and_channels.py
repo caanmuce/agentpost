@@ -188,13 +188,19 @@ def test_delete_channel_blocks_path_traversal_and_logs_warning_on_rmtree_error(
     outside.write_text("keep", encoding="utf-8")
     (prof_dir / "yt-tricky").mkdir()
 
-    svc.create_channel(
-        slug="yt-tricky",
-        platform="youtube",
-        adapter_mode="api",
-        display_name="Tricky",
-        credentials_ref="../do_not_delete.txt",
-    )
+    from agentpost.db.models import Channel
+
+    with sf() as db:
+        db.add(
+            Channel(
+                slug="yt-tricky",
+                platform="youtube",
+                adapter_mode="api",
+                display_name="Tricky",
+                credentials_ref="../do_not_delete.txt",
+            )
+        )
+        db.commit()
 
     def _boom(_path):
         raise PermissionError("file locked")

@@ -116,4 +116,4 @@ class AssetResolver:
 
 def build_default_resolver(settings: Settings) -> AssetResolver:
     """Create the default AssetResolver with LocalFileSource and GoogleDriveSource."""
-    return AssetResolver([LocalFileSource(), GoogleDriveSource(settings)])
+    return AssetResolver([LocalFileSource(settings), GoogleDriveSource(settings)])

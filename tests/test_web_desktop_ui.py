@@ -521,4 +521,95 @@ def test_publication_thumbnail_endpoint_serves_local_png_and_rejects_unsafe_or_m
         assert client.get("/publications/nonexistent/thumbnail").status_code == 404
 
 
+def test_mcp_snippets_escape_windows_paths_and_detect_ephemeral_mounts(tmp_path, monkeypatch):
+    import html as html_lib
+    import re
+    import tomllib
+    from pathlib import Path
+
+    win_path = r"C:\Program Files\AgentPost\agentpost-sidecar.exe"
+    monkeypatch.setenv("AGENTPOST_SIDECAR_PATH", win_path)
+    settings = Settings(data_dir=tmp_path / "ui_win_mcp", api_token=None)
+    app = create_app(settings, start_worker=False, desktop_mode=True)
+
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        res = client.get("/channels")
+        assert res.status_code == 200
+
+        m_ag = re.search(r'<code id="mcp-code-ag">(.*?)</code>', res.text, re.DOTALL)
+        assert m_ag is not None
+        ag_json = json.loads(html_lib.unescape(m_ag.group(1)))
+        assert ag_json["mcpServers"]["agentpost"]["command"] == win_path
+
+        m_codex = re.search(r'<code id="mcp-code-codex">(.*?)</code>', res.text, re.DOTALL)
+        assert m_codex is not None
+        codex_toml = tomllib.loads(html_lib.unescape(m_codex.group(1)))
+        assert codex_toml["mcp_servers"]["agentpost"]["command"] == win_path
+
+        m_claude = re.search(r'<code id="mcp-code-claude">(.*?)</code>', res.text, re.DOTALL)
+        assert m_claude is not None
+        claude_cmd = html_lib.unescape(m_claude.group(1))
+        assert f'"{win_path}"' in claude_cmd
+
+        # macOS App Translocation and non-/tmp AppImage mount points must be treated as ephemeral
+        for eph_path in (
+            "/private/var/folders/xx/AppTranslocation/1234/d/AgentPost.app/Contents/MacOS/agentpost-sidecar",
+            "/var/tmp/.mount_AgentPostXYZ/usr/bin/agentpost-sidecar",
+        ):
+            monkeypatch.setenv("AGENTPOST_SIDECAR_PATH", eph_path)
+            res_eph = client.get("/channels")
+            assert res_eph.status_code == 200
+            assert "Ephemeral AppImage/DMG mount detected" in res_eph.text
+
+    # pyproject.toml must declare tzdata for Windows installs (AUD-13)
+    pyproject_path = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    pyproject_data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    deps = pyproject_data["project"]["dependencies"]
+    assert any("tzdata" in d and "win32" in d for d in deps)
+
+
+def test_job_status_html_uses_notice_class_and_app_js_polls_root_element(tmp_path, monkeypatch):
+    import threading
+    from pathlib import Path
+
+    gate = threading.Event()
+
+    def _fake_install(cancel_event=None):
+        gate.wait(timeout=3.0)
+        return "ok"
+
+    monkeypatch.setattr("agentpost.adapters.youtube_pw.install_playwright_chromium", _fake_install)
+    settings = Settings(data_dir=tmp_path / "ui_job_poll", api_token=None)
+    app = create_app(settings, start_worker=False, desktop_mode=True)
+
+    try:
+        with TestClient(
+            app, base_url="http://127.0.0.1:8765", follow_redirects=False
+        ) as client:
+            start = client.post("/setup/playwright-install")
+            assert start.status_code == 303
+            loc = start.headers["location"]
+            job_id = loc.split("job_id=", 1)[1]
+
+            frag = client.get(f"/jobs/{job_id}", headers={"Accept": "text/html"})
+            assert frag.status_code == 200
+            assert 'class="notice"' in frag.text
+            assert 'class="alert"' not in frag.text
+            assert 'name="_csrf_token"' in frag.text
+            assert f'hx-get="/jobs/{job_id}"' in frag.text
+    finally:
+        gate.set()
+
+    app_js = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "agentpost"
+        / "web"
+        / "static"
+        / "js"
+        / "app.js"
+    ).read_text(encoding="utf-8")
+    assert '.matches("[hx-get][hx-trigger]")' in app_js
+
+
 

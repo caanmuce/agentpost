@@ -344,7 +344,19 @@
   var activePollers = new WeakSet();
 
   function initOfflinePolling(root) {
-    (root || document).querySelectorAll("[hx-get][hx-trigger]").forEach(function (el) {
+    var scope = root || document;
+    var targets = [];
+    if (
+      scope !== document &&
+      typeof scope.matches === "function" &&
+      scope.matches("[hx-get][hx-trigger]")
+    ) {
+      targets.push(scope);
+    }
+    scope.querySelectorAll("[hx-get][hx-trigger]").forEach(function (el) {
+      targets.push(el);
+    });
+    targets.forEach(function (el) {
       if (activePollers.has(el)) return;
       var trigger = el.getAttribute("hx-trigger") || "";
       var match = trigger.match(/^every\s+(\d+)s$/i);
@@ -483,6 +495,16 @@
     }
     if (target.matches('input[name="title"], textarea[name="description"], input[name="hashtags"], input[name="video_source"], input[name="scheduled_local"]')) {
       updateVideoPreview();
+    }
+  });
+
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target;
+    if (form && form.hasAttribute && form.hasAttribute("data-confirm")) {
+      var msg = form.getAttribute("data-confirm") || "Are you sure?";
+      if (!window.confirm(msg)) {
+        ev.preventDefault();
+      }
     }
   });
 

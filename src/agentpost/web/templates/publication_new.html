@@ -26,6 +26,7 @@
   </div>
 {% else %}
 <form method="post" action="/publications/new" class="split-layout">
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
   <!-- Fluid Left Column: Metadata & Media -->
   <div class="split-main">
     <div class="field">

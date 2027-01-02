@@ -7,15 +7,18 @@
 {% block header_actions %}
   <a href="/" class="btn btn-secondary btn-xs">&larr; Calendar</a>
   <form method="post" action="/publications/{{ pub.id }}/validate" style="margin:0;">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
     <button type="submit" class="btn-secondary btn-xs">Validate</button>
   </form>
   {% if pub.status in ["failed", "needs_review", "paused_quota"] %}
     <form method="post" action="/publications/{{ pub.id }}/retry" style="margin:0;">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <button type="submit" class="btn-primary btn-xs">Retry</button>
     </form>
   {% endif %}
   {% if pub.status not in ["uploading", "scheduled_remote", "published", "canceled"] %}
-    <form method="post" action="/publications/{{ pub.id }}/cancel" style="margin:0;" onsubmit="return confirm('Cancel this publication?');">
+    <form method="post" action="/publications/{{ pub.id }}/cancel" style="margin:0;" data-confirm="Cancel this publication?">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <button type="submit" class="btn-danger btn-xs">Cancel</button>
     </form>
   {% endif %}
@@ -58,6 +61,7 @@
     </div>
 
     <form method="post" action="/publications/{{ pub.id }}/update" style="display:flex; flex-direction:column; gap:14px;">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <div class="field">
         <label class="field-label" for="edit_title">Title</label>
         <input id="edit_title" type="text" name="title" value="{{ pub.title }}" required />

@@ -65,18 +65,20 @@ def configure_stdio_logging() -> None:
 
 def validate_mcp_file_path(raw_path: str, settings: Settings) -> Path:
     """Validate a local file path passed to an MCP tool against sensitive and allowed dirs."""
-    text = raw_path.strip()
-    if text.startswith("file://"):
-        text = text[len("file://") :]
-    resolved = Path(text).expanduser().resolve()
+    from agentpost.sources.local import _uri_to_local_path
 
-    # Always block access to credentials_dir and browser profiles_dir (symlink-safe)
+    resolved = _uri_to_local_path(raw_path).resolve()
+
+    # Always block access to credentials_dir, profiles_dir, and settings.data_dir (symlink-safe)
     cred_dir = settings.credentials_dir.expanduser().resolve()
     prof_dir = settings.profiles_dir.expanduser().resolve()
+    data_dir = settings.data_dir.expanduser().resolve()
     if resolved.is_relative_to(cred_dir):
         raise ValidationError("Access to credentials directory is forbidden from MCP tools")
     if resolved.is_relative_to(prof_dir):
         raise ValidationError("Access to browser profiles directory is forbidden from MCP tools")
+    if resolved.is_relative_to(data_dir):
+        raise ValidationError("Access to AgentPost data directory is forbidden from MCP tools")
 
     if settings.allowed_media_dirs:
         allowed = [d.expanduser().resolve() for d in settings.allowed_media_dirs]
@@ -91,7 +93,12 @@ def _validate_optional_source_uri(uri: str | None, settings: Settings) -> None:
     if not uri:
         return
     stripped = uri.strip()
-    if stripped.startswith(("gdrive://", "https://drive.google.com", "http://drive.google.com")):
+    if not stripped:
+        return
+    if stripped.startswith(("gdrive://", "http://", "https://")):
+        from agentpost.sources.gdrive import extract_gdrive_file_id
+
+        extract_gdrive_file_id(stripped)
         return
     validate_mcp_file_path(stripped, settings)
 
@@ -302,7 +309,13 @@ def create_mcp_server(settings: Settings) -> MCPServer:
         if assets_dir is not None:
             opts["assets_dir"] = validate_mcp_file_path(assets_dir, settings)
 
-        report = importer.import_file(validated_file, fmt=format, dry_run=dry_run, **opts)
+        report = importer.import_file(
+            validated_file,
+            fmt=format,
+            dry_run=dry_run,
+            source_validator=lambda uri: _validate_optional_source_uri(uri, settings),
+            **opts,
+        )
         return {
             "dry_run": dry_run,
             "created": report.created,
@@ -317,6 +330,11 @@ def create_mcp_server(settings: Settings) -> MCPServer:
     def validate_publication(publication_id: str) -> dict[str, Any]:
         """Validate a publication's metadata and asset accessibility without uploading."""
         pub = pub_service.get_publication(publication_id)
+        _validate_optional_source_uri(pub.video_source, settings)
+        _validate_optional_source_uri(pub.thumbnail_source, settings)
+        for sub in pub.subtitles or []:
+            if isinstance(sub, dict):
+                _validate_optional_source_uri(sub.get("source"), settings)
         errors = list(validate_publication_metadata(pub))
         errors.extend(resolver.validate_publication_assets(pub))
         adapter = adapters.get(pub.channel.platform, pub.channel.adapter_mode)
