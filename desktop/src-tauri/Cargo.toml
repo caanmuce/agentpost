@@ -1,6 +1,6 @@
 [package]
 name = "agentpost-desktop"
-version = "0.3.1"
+version = "0.3.2"
 description = "AgentPost Desktop — Self-hosted, MCP-first video scheduler and uploader"
 authors = ["Camilo Muñoz"]
 license = "AGPL-3.0-only"
