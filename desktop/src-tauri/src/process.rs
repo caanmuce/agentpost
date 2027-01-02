@@ -127,8 +127,8 @@ impl SidecarProcess {
             .stderr(Stdio::piped());
 
         // Desktop sidecar binds exclusively to loopback and is controlled by the local WebView
-        // and tray menu; strip any inherited AGENTPOST_API_TOKEN so local UI/tray calls don't 401.
-        cmd.env_remove("AGENTPOST_API_TOKEN");
+        // and tray menu; shadow any inherited or .env AGENTPOST_API_TOKEN so UI/tray calls don't 401.
+        cmd.env("AGENTPOST_API_TOKEN", "");
 
         for (k, v) in envs {
             cmd.env(k, v);
@@ -342,13 +342,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn test_spawn_strips_inherited_api_token_env() {
-        // Verify that an inherited AGENTPOST_API_TOKEN does not leak into the loopback sidecar.
+        // Verify that AGENTPOST_API_TOKEN is overridden to "" (shadowing inherited env & .env).
         std::env::set_var("AGENTPOST_API_TOKEN", "INHERITED_SYNTH_TOKEN");
         let mut proc = SidecarProcess::spawn(
             Path::new("/bin/sh"),
             &[
                 "-c",
-                "if [ -z \"${AGENTPOST_API_TOKEN:-}\" ]; then echo token_cleared >&2; else echo token_leaked >&2; fi",
+                "if [ -n \"${AGENTPOST_API_TOKEN+x}\" ] && [ -z \"$AGENTPOST_API_TOKEN\" ]; then echo token_shadowed >&2; else echo token_leaked >&2; fi",
             ],
             &[],
         )
@@ -362,7 +362,7 @@ mod tests {
         std::env::remove_var("AGENTPOST_API_TOKEN");
 
         let tail = proc.stderr_tail();
-        assert!(tail.contains("token_cleared"), "unexpected stderr: {tail}");
+        assert!(tail.contains("token_shadowed"), "unexpected stderr: {tail}");
         assert!(!tail.contains("token_leaked"), "unexpected stderr: {tail}");
     }
 }

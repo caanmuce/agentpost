@@ -382,7 +382,7 @@ def cmd_serve(
 
     from agentpost.db.engine import run_migrations
     from agentpost.web.app import create_app
-    from agentpost.web.auth import validate_bind_security
+    from agentpost.web.auth import is_loopback_host, validate_bind_security
 
     cfg = get_settings()
     is_desktop = desktop or os.environ.get("AGENTPOST_DESKTOP_MODE", "").strip() in {"1", "true"}
@@ -408,7 +408,10 @@ def cmd_serve(
         if srv is not None:
             srv.should_exit = True
 
-    cfg = cfg.model_copy(update={"host": bind_host, "port": bind_port})
+    updates: dict[str, object] = {"host": bind_host, "port": bind_port}
+    if is_desktop and is_loopback_host(bind_host):
+        updates["api_token"] = None
+    cfg = cfg.model_copy(update=updates)
     web_app = create_app(
         cfg,
         start_worker=True,

@@ -460,3 +460,34 @@ def test_thumbnail_symlink_to_non_image_returns_404_not_500_and_local_source_blo
     with pytest.raises(ValidationError, match="AGENTPOST_ALLOWED_MEDIA_DIRS"):
         src.validate(str(outside_mp4))
 
+
+def test_desktop_tray_endpoints_and_empty_env_shadows_dotenv(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_text("AGENTPOST_API_TOKEN=DOTENV_TOKEN\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AGENTPOST_API_TOKEN", "")
+
+    settings = Settings(data_dir=tmp_path / "sec_tray")
+    assert settings.api_token is None
+
+    triggered: list[bool] = []
+    app = create_app(
+        settings,
+        start_worker=False,
+        desktop_mode=True,
+        shutdown_token="TRAY_SHUTDOWN_TOK",
+        on_shutdown_request=lambda: triggered.append(True),
+    )
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        # Tray "Run Queue Now" sends POST without Origin, Referer, Sec-Fetch-Site, or cookies
+        run_now = client.post("/api/worker/run-now")
+        assert run_now.status_code == 200
+
+        # Tray "Quit" sends POST with X-AgentPost-Shutdown-Token and no browser headers
+        shut = client.post(
+            "/api/desktop/shutdown",
+            headers={"X-AgentPost-Shutdown-Token": "TRAY_SHUTDOWN_TOK"},
+        )
+        assert shut.status_code == 200
+        assert triggered == [True]
+
+
