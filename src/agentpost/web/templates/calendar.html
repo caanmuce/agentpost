@@ -44,10 +44,12 @@
   </div>
 
   <form method="post" action="/worker/run-now" style="margin:0;">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
     <input type="hidden" name="dry_run" value="1" />
     <button type="submit" class="btn-secondary btn-xs">Dry-Run</button>
   </form>
   <form method="post" action="/worker/run-now" style="margin:0;">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
     <input type="hidden" name="dry_run" value="0" />
     <button type="submit" class="btn-secondary btn-xs">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="width:11px; height:11px;">
@@ -290,6 +292,7 @@
         </a>
         {% if item.pub.status in ["failed", "needs_review", "paused_quota"] %}
           <form method="post" action="/publications/{{ item.pub.id }}/retry" style="margin:0;">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
             <button type="submit" class="icon-btn" title="Retry" aria-label="Retry {{ item.pub.title }}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="23 4 23 10 17 10" />
@@ -299,7 +302,8 @@
           </form>
         {% endif %}
         {% if item.pub.status not in ["uploading", "scheduled_remote", "published", "canceled"] %}
-          <form method="post" action="/publications/{{ item.pub.id }}/cancel" style="margin:0;" onsubmit="return confirm('Cancel publication?');">
+          <form method="post" action="/publications/{{ item.pub.id }}/cancel" style="margin:0;" data-confirm="Cancel publication?">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
             <button type="submit" class="icon-btn icon-btn--danger" title="Cancel" aria-label="Cancel {{ item.pub.title }}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="18" y1="6" x2="6" y2="18" />

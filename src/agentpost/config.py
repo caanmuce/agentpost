@@ -128,6 +128,26 @@ class Settings(BaseSettings):
             self.profiles_dir.chmod(0o700)
 
 
+def resolve_under_dir(root_dir: Path, relative_name: str, *, label: str = "path") -> Path:
+    """Resolve a plain filename strictly inside root_dir, blocking traversal and escapes."""
+    from agentpost.core.errors import ValidationError
+
+    name = relative_name.strip()
+    if (
+        not name
+        or "/" in name
+        or "\\" in name
+        or name in {".", ".."}
+        or Path(name).is_absolute()
+    ):
+        raise ValidationError(f"Invalid {label}: {relative_name!r} must be a plain filename")
+    root = root_dir.expanduser().resolve()
+    target = (root / name).resolve()
+    if target == root or not target.is_relative_to(root):
+        raise ValidationError(f"Invalid {label}: escapes {root}")
+    return target
+
+
 def get_settings() -> Settings:
     """Return a freshly loaded Settings instance from the current environment."""
     return Settings()

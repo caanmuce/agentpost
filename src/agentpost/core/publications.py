@@ -94,6 +94,23 @@ class PublicationService:
         daily_quota_limit: int | None = None,
         config: dict[str, Any] | None = None,
     ) -> Channel:
+        import re
+
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,127}", slug):
+            raise ValidationError(
+                f"Invalid channel slug {slug!r}: must match ^[a-z0-9][a-z0-9_-]{{0,127}}$"
+            )
+        cred_clean = credentials_ref.strip()
+        if cred_clean and (
+            "/" in cred_clean
+            or "\\" in cred_clean
+            or cred_clean in {".", ".."}
+            or Path(cred_clean).is_absolute()
+        ):
+            raise ValidationError(
+                f"Invalid credentials_ref {credentials_ref!r}: must be a plain filename"
+            )
+
         if daily_quota_limit is None and platform == "youtube" and adapter_mode == "api":
             daily_quota_limit = 10000
         channel_config = dict(config or {})
@@ -109,7 +126,7 @@ class PublicationService:
                 platform=platform,
                 adapter_mode=adapter_mode,
                 display_name=display_name,
-                credentials_ref=credentials_ref,
+                credentials_ref=cred_clean,
                 config=channel_config,
                 daily_quota_limit=daily_quota_limit,
             )

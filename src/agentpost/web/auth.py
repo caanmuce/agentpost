@@ -15,7 +15,10 @@ from agentpost.config import Settings
 
 SESSION_COOKIE_NAME = "agentpost_session"
 SHUTDOWN_TOKEN_HEADER = "x-agentpost-shutdown-token"
+CSRF_FORM_FIELD = "_csrf_token"
+CSRF_HEADER_NAME = "x-csrf-token"
 _COOKIE_PAYLOAD = "agentpost-authenticated-v1"
+_CSRF_PAYLOAD = "agentpost-csrf-v1"
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
@@ -41,6 +44,82 @@ def _extract_hostname(host_or_url: str, *, is_url: bool = False) -> str:
         return (parsed.hostname or "").lower()
     parsed = urlparse(f"http://{raw}")
     return (parsed.hostname or "").lower()
+
+
+def _parse_host_and_port(host_header: str, default_scheme: str) -> tuple[str, int] | None:
+    raw = host_header.strip()
+    if not raw:
+        return None
+    scheme = default_scheme.lower()
+    parsed = urlparse(f"{scheme}://{raw}")
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    effective_port = port if port is not None else (443 if scheme == "https" else 80)
+    return hostname, effective_port
+
+
+def _is_same_origin(url_value: str, request: Request) -> bool:
+    """Return True iff url_value matches request's exact scheme, hostname, and effective port."""
+    raw = url_value.strip()
+    if not raw:
+        return False
+    parsed = urlparse(raw)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in {"http", "https"}:
+        return False
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:
+        return False
+    try:
+        port = parsed.port
+    except ValueError:
+        return False
+    effective_port = port if port is not None else (443 if scheme == "https" else 80)
+
+    req_scheme = (request.url.scheme or "http").lower()
+    host_info = _parse_host_and_port(request.headers.get("host", ""), req_scheme)
+    if host_info is None:
+        return False
+    req_host, req_port = host_info
+    return scheme == req_scheme and hostname == req_host and effective_port == req_port
+
+
+def validate_csrf_headers(request: Request) -> str | None:
+    """Independently validate Origin, Referer, and Sec-Fetch-Site against the request Host."""
+    origin = request.headers.get("origin")
+    if origin is not None and not _is_same_origin(origin, request):
+        return "Cross-origin request blocked"
+
+    referer = request.headers.get("referer")
+    if referer is not None and not _is_same_origin(referer, request):
+        return "Cross-origin referer blocked"
+
+    sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+    if sec_fetch_site and sec_fetch_site not in {"same-origin", "none"}:
+        return f"Cross-site request blocked ({sec_fetch_site})"
+
+    return None
+
+
+def make_csrf_token(secret: str) -> str:
+    sig = hmac.new(
+        secret.encode("utf-8"),
+        _CSRF_PAYLOAD.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{_CSRF_PAYLOAD}.{sig}"
+
+
+def verify_csrf_token(provided: str | None, secret: str) -> bool:
+    if not provided or not secret:
+        return False
+    expected = make_csrf_token(secret)
+    return hmac.compare_digest(provided.strip(), expected)
 
 
 def is_local_gui_allowed(
@@ -137,29 +216,9 @@ class LocalhostSecurityMiddleware(BaseHTTPMiddleware):
             )
 
         if request.method.upper() in _MUTATING_METHODS:
-            origin = request.headers.get("origin")
-            referer = request.headers.get("referer")
-            sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
-
-            if origin:
-                origin_host = _extract_hostname(origin, is_url=True)
-                if not is_loopback_host(origin_host):
-                    return JSONResponse(
-                        status_code=403,
-                        content={"detail": "Cross-origin request blocked"},
-                    )
-            elif referer:
-                ref_host = _extract_hostname(referer, is_url=True)
-                if not is_loopback_host(ref_host):
-                    return JSONResponse(
-                        status_code=403,
-                        content={"detail": "Cross-origin referer blocked"},
-                    )
-            elif sec_fetch_site and sec_fetch_site not in {"same-origin", "none"}:
-                return JSONResponse(
-                    status_code=403,
-                    content={"detail": f"Cross-site request blocked ({sec_fetch_site})"},
-                )
+            err = validate_csrf_headers(request)
+            if err is not None:
+                return JSONResponse(status_code=403, content={"detail": err})
 
         return await call_next(request)
 
@@ -167,9 +226,16 @@ class LocalhostSecurityMiddleware(BaseHTTPMiddleware):
 class TokenAuthMiddleware(BaseHTTPMiddleware):
     """Protects /api/* and /mcp with Bearer auth and Web UI routes with HMAC session cookie."""
 
-    def __init__(self, app, *, api_token: str | None) -> None:
+    def __init__(
+        self,
+        app,
+        *,
+        api_token: str | None,
+        desktop_mode: bool = False,
+    ) -> None:
         super().__init__(app)
         self._api_token = api_token
+        self._desktop_mode = desktop_mode
 
     async def dispatch(self, request: Request, call_next) -> Response:
         if not self._api_token:
@@ -177,6 +243,9 @@ class TokenAuthMiddleware(BaseHTTPMiddleware):
 
         path = request.url.path
         if path in {"/healthz", "/login"} or path.startswith("/static/"):
+            return await call_next(request)
+
+        if self._desktop_mode and path == "/api/desktop/shutdown":
             return await call_next(request)
 
         auth_header = request.headers.get("authorization")
@@ -191,7 +260,13 @@ class TokenAuthMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         cookie_val = request.cookies.get(SESSION_COOKIE_NAME)
-        if has_bearer or verify_session_cookie_value(cookie_val, self._api_token):
+        if has_bearer:
+            return await call_next(request)
+        if verify_session_cookie_value(cookie_val, self._api_token):
+            if request.method.upper() in _MUTATING_METHODS:
+                err = validate_csrf_headers(request)
+                if err is not None:
+                    return JSONResponse(status_code=403, content={"detail": err})
             return await call_next(request)
 
         return RedirectResponse(url="/login", status_code=303)

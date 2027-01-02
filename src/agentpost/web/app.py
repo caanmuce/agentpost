@@ -4,6 +4,7 @@ import asyncio
 import calendar as pycal
 import contextlib
 import hmac
+import secrets
 import tempfile
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, date, datetime, timedelta
@@ -12,7 +13,7 @@ from typing import Any
 from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -20,7 +21,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from agentpost import __version__
 from agentpost.adapters.registry import build_default_adapter_registry
-from agentpost.config import Settings
+from agentpost.config import Settings, resolve_under_dir
 from agentpost.core.errors import AgentPostError, ConflictError, NotFoundError, ValidationError
 from agentpost.core.importers import ScheduleImporter, normalize_slug
 from agentpost.core.license import LicenseService
@@ -31,14 +32,22 @@ from agentpost.core.validation import validate_publication_metadata
 from agentpost.db.engine import create_db_engine, init_db, make_session_factory
 from agentpost.mcp_server import _serialize_channel, _serialize_publication, create_mcp_server
 from agentpost.resources import get_static_dir, get_templates_dir
+from agentpost.sources.local import validate_local_file_path
 from agentpost.sources.registry import build_default_resolver
 from agentpost.web.auth import (
+    CSRF_FORM_FIELD,
+    CSRF_HEADER_NAME,
     SESSION_COOKIE_NAME,
     SHUTDOWN_TOKEN_HEADER,
     LocalhostSecurityMiddleware,
     TokenAuthMiddleware,
     is_loopback_host,
+    make_csrf_token,
     make_session_cookie_value,
+    validate_csrf_headers,
+    verify_bearer_token,
+    verify_csrf_token,
+    verify_session_cookie_value,
     verify_shutdown_token,
 )
 from agentpost.web.jobs import AuthJobRegistry
@@ -110,13 +119,62 @@ def create_app(
                     with contextlib.suppress(asyncio.CancelledError):
                         await worker_task
 
-    app = FastAPI(title="AgentPost", version=__version__, lifespan=lifespan)
+    csrf_secret = settings.api_token or secrets.token_hex(32)
+    csrf_token = make_csrf_token(csrf_secret)
+
+    async def _csrf_guard(request: Request) -> None:
+        if request.method.upper() not in {"POST", "PUT", "PATCH", "DELETE"}:
+            return
+        path = request.url.path
+        if path in {"/login", "/api/desktop/shutdown"}:
+            return
+        if settings.api_token and verify_bearer_token(
+            request.headers.get("authorization"), settings.api_token
+        ):
+            return
+
+        err = validate_csrf_headers(request)
+        if err is not None:
+            raise HTTPException(status_code=403, detail=err)
+
+        cookie_authed = bool(
+            settings.api_token
+            and verify_session_cookie_value(
+                request.cookies.get(SESSION_COOKIE_NAME), settings.api_token
+            )
+        )
+        provided_csrf = request.headers.get(CSRF_HEADER_NAME)
+        if provided_csrf is None:
+            content_type = (request.headers.get("content-type") or "").lower()
+            if content_type.startswith(
+                ("application/x-www-form-urlencoded", "multipart/form-data")
+            ):
+                form = await request.form()
+                raw_val = form.get(CSRF_FORM_FIELD)
+                if isinstance(raw_val, str):
+                    provided_csrf = raw_val
+        if cookie_authed:
+            if not verify_csrf_token(provided_csrf, csrf_secret):
+                raise HTTPException(status_code=403, detail="Missing or invalid CSRF token")
+        elif provided_csrf is not None and not verify_csrf_token(provided_csrf, csrf_secret):
+            raise HTTPException(status_code=403, detail="Invalid CSRF token")
+
+    app = FastAPI(
+        title="AgentPost",
+        version=__version__,
+        lifespan=lifespan,
+        dependencies=[Depends(_csrf_guard)],
+    )
     app.state.auth_jobs = auth_jobs
     localhost_guard_enabled = (not settings.api_token) and (
         desktop_mode or is_loopback_host(settings.host)
     )
     app.add_middleware(LocalhostSecurityMiddleware, enabled=localhost_guard_enabled)
-    app.add_middleware(TokenAuthMiddleware, api_token=settings.api_token)
+    app.add_middleware(
+        TokenAuthMiddleware,
+        api_token=settings.api_token,
+        desktop_mode=desktop_mode,
+    )
     templates = Jinja2Templates(directory=str(get_templates_dir()))
     _status_labels = {
         "draft": "Draft",
@@ -168,6 +226,7 @@ def create_app(
             "auth_enabled": bool(settings.api_token),
             "license_status": license_service.get_status(),
             "desktop_mode": desktop_mode,
+            "csrf_token": csrf_token,
         }
 
     @app.exception_handler(StarletteHTTPException)
@@ -648,16 +707,17 @@ def create_app(
         raw = (raw_source or "").strip()
         if not raw or raw.startswith(("http://", "https://", "gdrive://")):
             return None
-        path = Path(raw)
-        if path.suffix.lower() not in _THUMB_MEDIA_TYPES:
-            return None
         try:
-            resolved = path.expanduser().resolve(strict=True)
+            validated = validate_local_file_path(raw, settings)
+            resolved = validated.resolve(strict=True)
             if not resolved.is_file() or resolved.stat().st_size > 5 * 1024 * 1024:
                 return None
-        except OSError:
+        except (ValidationError, OSError):
             return None
-        return resolved, _THUMB_MEDIA_TYPES[resolved.suffix.lower()]
+        media_type = _THUMB_MEDIA_TYPES.get(resolved.suffix.lower())
+        if media_type is None:
+            return None
+        return resolved, media_type
 
     @app.get("/publications/{pub_id}/thumbnail")
     def publication_thumbnail(pub_id: str):
@@ -759,11 +819,19 @@ def create_app(
             return RedirectResponse(url=f"/publications/{pub_id}?msg={exc}", status_code=303)
 
     def _is_channel_connected(ch: Any) -> bool:
-        if ch.adapter_mode == "playwright":
-            prof = settings.profiles_dir / ch.slug
-            return prof.is_dir() and any(prof.iterdir())
-        cred_ref = (ch.credentials_ref or "").strip()
-        return bool(cred_ref and (settings.credentials_dir / cred_ref).is_file())
+        try:
+            if ch.adapter_mode == "playwright":
+                prof = resolve_under_dir(settings.profiles_dir, ch.slug, label="channel slug")
+                return prof.is_dir() and any(prof.iterdir())
+            cred_ref = (ch.credentials_ref or "").strip()
+            if not cred_ref:
+                return False
+            cred_path = resolve_under_dir(
+                settings.credentials_dir, cred_ref, label="credentials_ref"
+            )
+            return cred_path.is_file()
+        except ValidationError:
+            return False
 
     def _is_drive_connected() -> bool:
         return (
@@ -917,10 +985,12 @@ def create_app(
             )
         try:
             ch = pub_service.get_channel_by_slug(slug)
+            profile_dir = resolve_under_dir(settings.profiles_dir, ch.slug, label="channel slug")
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        profile_dir = settings.profiles_dir / ch.slug
         job = auth_jobs.start(
             f"playwright_login:{ch.slug}",
             lambda cancel_ev: open_gui_login_session(
@@ -950,6 +1020,11 @@ def create_app(
             )
         try:
             ch = pub_service.get_channel_by_slug(slug)
+            dest = resolve_under_dir(
+                settings.credentials_dir,
+                ch.credentials_ref or f"{ch.slug}.json",
+                label="credentials_ref",
+            )
             raw = await client_secrets_file.read()
             cfg = parse_uploaded_json(raw, label="client_secret.json")
             validate_client_secrets_json(cfg)
@@ -958,7 +1033,6 @@ def create_app(
         except ValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        dest = settings.credentials_dir / (ch.credentials_ref or f"{ch.slug}.json")
         job = auth_jobs.start(
             f"youtube_oauth:{ch.slug}",
             lambda cancel_ev: run_cancelable_local_google_oauth(
@@ -979,6 +1053,11 @@ def create_app(
 
         try:
             ch = pub_service.get_channel_by_slug(slug)
+            dest = resolve_under_dir(
+                settings.credentials_dir,
+                ch.credentials_ref or f"{ch.slug}.json",
+                label="credentials_ref",
+            )
             raw = await token_file.read()
             parsed = parse_uploaded_json(raw, label="token.json")
             validate_oauth_token_json(parsed)
@@ -987,7 +1066,6 @@ def create_app(
         except ValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        dest = settings.credentials_dir / (ch.credentials_ref or f"{ch.slug}.json")
         dest.write_text(json.dumps(parsed), encoding="utf-8")
         set_secure_file_permissions(dest)
         return RedirectResponse(
@@ -1003,13 +1081,19 @@ def create_app(
 
         try:
             ch = pub_service.get_channel_by_slug(slug)
+            dest = resolve_under_dir(
+                settings.credentials_dir,
+                ch.credentials_ref or f"{ch.slug}.json",
+                label="credentials_ref",
+            )
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         token = access_token.strip()
         if not token:
             raise HTTPException(status_code=400, detail="TikTok access token must not be empty.")
-        dest = settings.credentials_dir / (ch.credentials_ref or f"{ch.slug}.json")
         dest.write_text(json.dumps({"access_token": token}), encoding="utf-8")
         set_secure_file_permissions(dest)
         return RedirectResponse(

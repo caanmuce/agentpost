@@ -52,6 +52,7 @@
     </div>
     <div class="settings-body">
       <form method="post" action="/import" enctype="multipart/form-data" style="display:flex; flex-direction:column; gap:14px;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
         <div class="field">
           <span class="field-label">File</span>
           <div class="file-picker" data-file-picker>

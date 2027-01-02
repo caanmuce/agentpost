@@ -162,12 +162,17 @@ def cmd_channel_auth(
         console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
+    from agentpost.config import resolve_under_dir
+
     if ch.adapter_mode == "playwright":
-        open_login_session(ch.platform, cfg.profiles_dir / ch.slug)
+        profile_dir = resolve_under_dir(cfg.profiles_dir, ch.slug, label="channel slug")
+        open_login_session(ch.platform, profile_dir)
         console.print(f"[green]Saved Playwright profile[/green] for {ch.slug}")
         return
 
-    cred_path = cfg.credentials_dir / (ch.credentials_ref or f"{ch.slug}.json")
+    cred_path = resolve_under_dir(
+        cfg.credentials_dir, ch.credentials_ref or f"{ch.slug}.json", label="credentials_ref"
+    )
 
     if ch.platform == "youtube":
         if client_secrets is None:

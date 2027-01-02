@@ -486,6 +486,16 @@
     }
   });
 
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target;
+    if (form && form.hasAttribute && form.hasAttribute("data-confirm")) {
+      var msg = form.getAttribute("data-confirm") || "Are you sure?";
+      if (!window.confirm(msg)) {
+        ev.preventDefault();
+      }
+    }
+  });
+
   /* ---- Native Keyboard Shortcuts (ignored while typing in form controls) ---- */
   function isTypingTarget(el) {
     if (!el) return false;
