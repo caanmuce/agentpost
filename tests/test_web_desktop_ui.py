@@ -361,3 +361,164 @@ def test_calendar_month_and_platform_filters_and_html_404(tmp_path):
         assert api_404.status_code == 404
         assert "detail" in api_404.json()
 
+
+def test_calendar_week_view_human_labels_and_quick_add_prefill(tmp_path):
+    from datetime import UTC, datetime
+
+    from agentpost.core.publications import PublicationCreate
+    from agentpost.db.models import Publication
+
+    settings = Settings(data_dir=tmp_path / "ui_week_ux", api_token=None)
+    settings.ensure_dirs()
+    engine = create_db_engine(settings.database_url)
+    init_db(engine)
+    sf = make_session_factory(engine)
+    svc = PublicationService(sf)
+    svc.create_channel(
+        slug="yt-week", platform="youtube", adapter_mode="api", display_name="YT Week"
+    )
+    svc.create_channel(
+        slug="tt-week", platform="tiktok", adapter_mode="playwright", display_name="TT Week"
+    )
+
+    p1 = svc.schedule_publication(
+        PublicationCreate(
+            idempotency_key="week-yt-review",
+            channel_slug="yt-week",
+            content_type="youtube_long",
+            scheduled_at=datetime(2027, 2, 10, 14, 0, tzinfo=UTC),
+            timezone="UTC",
+            title="Deep Dive Into Self Hosted Video Automation",
+            description="Long form tutorial",
+            video_source="/synthetic/ep1.mp4",
+            status="scheduled",
+        )
+    )
+    p2 = svc.schedule_publication(
+        PublicationCreate(
+            idempotency_key="week-tt-pub",
+            channel_slug="tt-week",
+            content_type="tiktok",
+            scheduled_at=datetime(2027, 2, 11, 18, 30, tzinfo=UTC),
+            timezone="UTC",
+            title="Quick Studio Setup Clip",
+            description="Caption",
+            video_source="/synthetic/tt1.mp4",
+            status="scheduled",
+        )
+    )
+    with sf() as db:
+        db.get(Publication, p1.id).status = "needs_review"
+        db.get(Publication, p2.id).status = "published"
+        db.commit()
+
+    app = create_app(settings, start_worker=False)
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        res = client.get("/?week=2027-02-10")
+        assert res.status_code == 200
+        # Week view range & full titles
+        assert "Feb 8 – Feb 14, 2027" in res.text
+        assert 'id="calendar-week-view"' in res.text
+        assert "Deep Dive Into Self Hosted Video Automation" in res.text
+        # Quick-add day link
+        assert "/publications/new?date=2027-02-10" in res.text
+        # Human-readable labels instead of raw snake_case in UI text
+        assert "Needs review" in res.text
+        assert "Scheduled (remote)" in res.text
+        assert '<span class="list-pub-type">Long</span>' in res.text
+        assert '<span class="list-pub-type">TikTok</span>' in res.text
+        # Run Queue Now uses secondary button (single primary CTA rule)
+        assert 'btn-secondary btn-xs">\n      <svg' in res.text
+        assert "Run Queue Now" in res.text
+
+        # ?date=YYYY-MM-DD prefills scheduled_local and includes live preview widget
+        new_res = client.get("/publications/new?date=2027-03-10")
+        assert new_res.status_code == 200
+        assert 'value="2027-03-10T09:00"' in new_res.text
+        assert "data-video-preview" in new_res.text
+        assert 'id="preview-youtube-long"' in new_res.text
+        assert 'id="preview-vertical-box"' in new_res.text
+
+
+def test_publication_thumbnail_endpoint_serves_local_png_and_rejects_unsafe_or_missing(tmp_path):
+    from datetime import UTC, datetime
+
+    from agentpost.core.publications import PublicationCreate
+
+    # Minimal 1x1 valid PNG bytes
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+        b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    thumb_png = tmp_path / "cover.png"
+    thumb_png.write_bytes(png_bytes)
+    non_image = tmp_path / "notes.txt"
+    non_image.write_text("not an image", encoding="utf-8")
+
+    settings = Settings(data_dir=tmp_path / "ui_thumb", api_token=None)
+    settings.ensure_dirs()
+    engine = create_db_engine(settings.database_url)
+    init_db(engine)
+    sf = make_session_factory(engine)
+    svc = PublicationService(sf)
+    svc.create_channel(
+        slug="yt-thumb", platform="youtube", adapter_mode="api", display_name="YT Thumb"
+    )
+
+    pub_ok = svc.schedule_publication(
+        PublicationCreate(
+            idempotency_key="thumb-ok",
+            channel_slug="yt-thumb",
+            content_type="youtube_long",
+            scheduled_at=datetime(2027, 4, 2, 15, 0, tzinfo=UTC),
+            timezone="UTC",
+            title="Thumbnail Preview Video",
+            description="Has real local thumbnail",
+            video_source="/synthetic/ok.mp4",
+            thumbnail_source=str(thumb_png),
+        )
+    )
+    pub_txt = svc.schedule_publication(
+        PublicationCreate(
+            idempotency_key="thumb-txt",
+            channel_slug="yt-thumb",
+            content_type="youtube_long",
+            scheduled_at=datetime(2027, 4, 3, 15, 0, tzinfo=UTC),
+            timezone="UTC",
+            title="Non Image Thumbnail",
+            video_source="/synthetic/txt.mp4",
+            thumbnail_source=str(non_image),
+        )
+    )
+    pub_drive = svc.schedule_publication(
+        PublicationCreate(
+            idempotency_key="thumb-drive",
+            channel_slug="yt-thumb",
+            content_type="youtube_short",
+            scheduled_at=datetime(2027, 4, 4, 15, 0, tzinfo=UTC),
+            timezone="UTC",
+            title="Drive Thumbnail",
+            video_source="gdrive://VIDEO_123",
+            thumbnail_source="gdrive://THUMB_123",
+        )
+    )
+
+    app = create_app(settings, start_worker=False)
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        ok_resp = client.get(f"/publications/{pub_ok.id}/thumbnail")
+        assert ok_resp.status_code == 200
+        assert ok_resp.headers["content-type"] == "image/png"
+        assert ok_resp.content == png_bytes
+
+        detail = client.get(f"/publications/{pub_ok.id}")
+        assert detail.status_code == 200
+        assert f'src="/publications/{pub_ok.id}/thumbnail"' in detail.text
+        assert "Upload preview" in detail.text
+
+        assert client.get(f"/publications/{pub_txt.id}/thumbnail").status_code == 404
+        assert client.get(f"/publications/{pub_drive.id}/thumbnail").status_code == 404
+        assert client.get("/publications/nonexistent/thumbnail").status_code == 404
+
+
+

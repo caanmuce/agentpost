@@ -1,32 +1,46 @@
 {% extends "base.html" %}
 {% block title %}Calendar · AgentPost{% endblock %}
-{% block header_title %}{{ calendar_grid.month_label }}{% endblock %}
+{% block header_title %}<span id="cal-period-title" data-month-label="{{ calendar_grid.month_label }}" data-week-label="{{ calendar_week.week_label }}">{{ calendar_grid.month_label }}</span>{% endblock %}
 {% block header_meta %}
   <span class="topbar-meta mono tabular">{{ timezone }}</span>
 {% endblock %}
 {% block header_actions %}
-  <a class="icon-btn icon-btn--bordered"
-     href="/?month={{ calendar_grid.prev_month }}{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}"
-     aria-label="Previous month">
+  {% set filter_qs %}{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% endset %}
+  <a id="cal-prev-btn"
+     class="icon-btn icon-btn--bordered"
+     href="/?month={{ calendar_grid.prev_month }}{{ filter_qs }}"
+     data-month-href="/?month={{ calendar_grid.prev_month }}{{ filter_qs }}"
+     data-week-href="/?week={{ calendar_week.prev_week }}{{ filter_qs }}"
+     title="Previous period ([)"
+     aria-label="Previous period">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <polyline points="15 18 9 12 15 6" />
     </svg>
   </a>
-  <a class="btn btn-secondary btn-xs"
-     href="/?month={{ calendar_grid.today_month }}{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}">
+  <a id="cal-today-btn"
+     class="btn btn-secondary btn-xs"
+     href="/?month={{ calendar_grid.today_month }}{{ filter_qs }}"
+     data-month-href="/?month={{ calendar_grid.today_month }}{{ filter_qs }}"
+     data-week-href="/?week={{ calendar_week.today_week }}{{ filter_qs }}"
+     title="Jump to today (T)">
     Today
   </a>
-  <a class="icon-btn icon-btn--bordered"
-     href="/?month={{ calendar_grid.next_month }}{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}"
-     aria-label="Next month">
+  <a id="cal-next-btn"
+     class="icon-btn icon-btn--bordered"
+     href="/?month={{ calendar_grid.next_month }}{{ filter_qs }}"
+     data-month-href="/?month={{ calendar_grid.next_month }}{{ filter_qs }}"
+     data-week-href="/?week={{ calendar_week.next_week }}{{ filter_qs }}"
+     title="Next period (])"
+     aria-label="Next period">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <polyline points="9 18 15 12 9 6" />
     </svg>
   </a>
 
   <div class="segmented" role="group" aria-label="View mode">
-    <button type="button" class="seg-btn is-active" data-cal-view="grid" aria-pressed="true">Grid</button>
-    <button type="button" class="seg-btn" data-cal-view="list" aria-pressed="false">List</button>
+    <button type="button" class="seg-btn is-active" data-cal-view="month" aria-pressed="true" title="Month view (M)">Month</button>
+    <button type="button" class="seg-btn" data-cal-view="week" aria-pressed="false" title="Week view (W)">Week</button>
+    <button type="button" class="seg-btn" data-cal-view="list" aria-pressed="false" title="List view (L)">List</button>
   </div>
 
   <form method="post" action="/worker/run-now" style="margin:0;">
@@ -35,7 +49,12 @@
   </form>
   <form method="post" action="/worker/run-now" style="margin:0;">
     <input type="hidden" name="dry_run" value="0" />
-    <button type="submit" class="btn-primary btn-xs">Run Queue Now</button>
+    <button type="submit" class="btn-secondary btn-xs">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="width:11px; height:11px;">
+        <polygon points="6 4 20 12 6 20 6 4" />
+      </svg>
+      <span>Run Queue Now</span>
+    </button>
   </form>
 {% endblock %}
 
@@ -58,7 +77,7 @@
   </div>
 {% endif %}
 
-<!-- Compact Interactive Status Summary Strip (replaces 4 KPI cards) -->
+<!-- Compact Interactive Status Summary Strip -->
 <div class="summary-strip" role="navigation" aria-label="Queue status summary">
   <a href="/?month={{ selected_month }}{% if selected_platform %}&platform={{ selected_platform }}{% endif %}{% if selected_channel %}&channel={{ selected_channel }}{% endif %}"
      class="summary-link {% if not selected_status %}is-active{% endif %}">
@@ -121,7 +140,7 @@
       <select name="status" class="filter-select" aria-label="Status filter" onchange="this.form.submit()">
         <option value="">All statuses</option>
         {% for st in ["draft", "scheduled", "uploading", "scheduled_remote", "published", "paused_quota", "needs_review", "failed", "canceled"] %}
-          <option value="{{ st }}" {% if selected_status == st %}selected{% endif %}>{{ st }}</option>
+          <option value="{{ st }}" {% if selected_status == st %}selected{% endif %}>{{ st|status_label }}</option>
         {% endfor %}
       </select>
     </form>
@@ -132,7 +151,7 @@
       <circle cx="11" cy="11" r="8" />
       <line x1="21" y1="21" x2="16.65" y2="16.65" />
     </svg>
-    <input type="search" placeholder="Filter by title or channel…" aria-label="Filter publications" data-cal-search />
+    <input type="search" placeholder="Filter title or channel (/)" aria-label="Filter publications" data-cal-search />
   </div>
 </div>
 
@@ -152,13 +171,21 @@
     <div class="cal-cell {% if not cell.in_month %}cal-cell--outside{% endif %} {% if cell.is_today %}cal-cell--today{% endif %}">
       <div class="cal-cell-head">
         <span class="cal-day">{{ cell.day_num }}</span>
+        <a href="/publications/new?date={{ cell.date_str }}"
+           class="cal-add-btn"
+           title="Schedule video on {{ cell.date_str }}"
+           aria-label="Schedule video on {{ cell.date_str }}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </a>
       </div>
       {% for item in cell.events %}
       <a href="/publications/{{ item.pub.id }}"
          class="cal-event cal-event--{{ item.pub.status }} {% if loop.index > 3 %}is-overflow-hidden{% endif %}"
-         title="{{ item.local_time }} · {{ item.channel_name }} ({{ item.pub.status }}) — {{ item.pub.title }}"
+         title="{{ item.local_time }} · {{ item.channel_name }} ({{ item.pub.status|status_label }}) — {{ item.pub.title }}"
          data-search-item
-         data-search-text="{{ item.pub.title }} {{ item.channel_name }} {{ item.channel_slug }} {{ item.pub.status }} {{ item.platform }}">
+         data-search-text="{{ item.pub.title }} {{ item.channel_name }} {{ item.channel_slug }} {{ item.pub.status }} {{ item.pub.status|status_label }} {{ item.platform }}">
         <span class="cal-event-time">{{ item.local_time }}</span>
         {% if item.platform == 'youtube' %}
           <svg class="cal-event-icon cal-event-icon--youtube" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z" /></svg>
@@ -171,6 +198,52 @@
       {% if cell.events|length > 3 %}
         <button type="button" class="cal-more-btn" data-cal-more="+{{ cell.events|length - 3 }} more">+{{ cell.events|length - 3 }} more</button>
       {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- 7-Column Week View (Full Readable Titles) -->
+<div id="calendar-week-view" style="display:none;">
+  <div class="week-grid">
+    {% for day in calendar_week.days %}
+    <div class="week-col {% if day.is_today %}week-col--today{% endif %}">
+      <div class="week-col-head">
+        <span class="week-col-label">
+          <span>{{ day.weekday_short }}</span>
+          <span class="cal-day">{{ day.day_num }}</span>
+        </span>
+        <a href="/publications/new?date={{ day.date_str }}"
+           class="cal-add-btn"
+           title="Schedule video on {{ day.date_str }}"
+           aria-label="Schedule video on {{ day.date_str }}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </a>
+      </div>
+      <div class="week-col-body">
+        {% for item in day.events %}
+        <a href="/publications/{{ item.pub.id }}"
+           class="week-card week-card--{{ item.pub.status }}"
+           data-search-item
+           data-search-text="{{ item.pub.title }} {{ item.channel_name }} {{ item.channel_slug }} {{ item.pub.status }} {{ item.pub.status|status_label }} {{ item.platform }}">
+          <div class="week-card-top">
+            <span class="cal-event-time">{{ item.local_time }}</span>
+            {% if item.platform == 'youtube' %}
+              <svg class="cal-event-icon cal-event-icon--youtube" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z" /></svg>
+            {% else %}
+              <svg class="cal-event-icon cal-event-icon--tiktok" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" /></svg>
+            {% endif %}
+          </div>
+          <div class="week-card-title">{{ item.pub.title }}</div>
+          <div class="week-card-meta">
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ item.channel_name }}</span>
+            <span class="status-text status-text--{{ item.pub.status }}" style="font-size:10.5px;">{{ item.pub.status|status_label }}</span>
+          </div>
+        </a>
+        {% endfor %}
+      </div>
     </div>
     {% endfor %}
   </div>
@@ -189,7 +262,7 @@
     {% for item in rows %}
     <div class="list-row"
          data-search-item
-         data-search-text="{{ item.pub.title }} {{ item.channel_name }} {{ item.channel_slug }} {{ item.pub.status }} {{ item.platform }}">
+         data-search-text="{{ item.pub.title }} {{ item.channel_name }} {{ item.channel_slug }} {{ item.pub.status }} {{ item.pub.status|status_label }} {{ item.platform }}">
       <span class="list-dt">{{ item.local_date }} {{ item.local_time }}</span>
 
       <span class="list-ch" title="{{ item.channel_name }} ({{ item.channel_slug }})">
@@ -203,10 +276,10 @@
 
       <div class="list-pub">
         <a href="/publications/{{ item.pub.id }}" class="list-pub-title" title="{{ item.pub.title }}">{{ item.pub.title }}</a>
-        <span class="list-pub-type">{{ item.pub.content_type }}</span>
+        <span class="list-pub-type">{{ item.pub.content_type|content_type_label }}</span>
       </div>
 
-      <span class="status-text status-text--{{ item.pub.status }}">{{ item.pub.status }}</span>
+      <span class="status-text status-text--{{ item.pub.status }}">{{ item.pub.status|status_label }}</span>
 
       <div class="list-actions">
         <a href="/publications/{{ item.pub.id }}" class="icon-btn" title="Edit" aria-label="Edit {{ item.pub.title }}">

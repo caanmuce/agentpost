@@ -69,21 +69,52 @@
     backdrop.classList.toggle("is-open", open);
   }
 
-  /* ---- Calendar View Toggle (Grid | List) & Search ---- */
+  /* ---- Calendar View Toggle (Month | Week | List) & Search ---- */
   var VIEW_STORAGE_KEY = "agentpost_calendar_view";
 
+  function normalizeCalendarView(view) {
+    if (view === "week" || view === "list") return view;
+    return "month"; // maps "grid" or unknown -> "month"
+  }
+
   function applyCalendarView(view) {
-    var gridEl = document.getElementById("calendar-grid-view");
+    var monthEl = document.getElementById("calendar-grid-view");
+    var weekEl = document.getElementById("calendar-week-view");
     var listEl = document.getElementById("calendar-list-view");
-    if (!gridEl || !listEl) return;
-    var mode = view === "list" ? "list" : "grid";
-    gridEl.style.display = mode === "grid" ? "" : "none";
+    if (!monthEl || !listEl) return;
+
+    var mode = normalizeCalendarView(view);
+    monthEl.style.display = mode === "month" ? "" : "none";
+    if (weekEl) weekEl.style.display = mode === "week" ? "" : "none";
     listEl.style.display = mode === "list" ? "" : "none";
+
     document.querySelectorAll("[data-cal-view]").forEach(function (btn) {
-      var active = btn.getAttribute("data-cal-view") === mode;
+      var btnMode = normalizeCalendarView(btn.getAttribute("data-cal-view"));
+      var active = btnMode === mode;
       btn.classList.toggle("is-active", active);
       btn.setAttribute("aria-pressed", active ? "true" : "false");
     });
+
+    // Update topbar range label and prev/today/next links for Month vs Week
+    var titleEl = document.getElementById("cal-period-title");
+    if (titleEl) {
+      var nextTitle =
+        mode === "week"
+          ? titleEl.getAttribute("data-week-label")
+          : titleEl.getAttribute("data-month-label");
+      if (nextTitle) titleEl.textContent = nextTitle;
+    }
+
+    ["cal-prev-btn", "cal-today-btn", "cal-next-btn"].forEach(function (id) {
+      var link = document.getElementById(id);
+      if (!link) return;
+      var href =
+        mode === "week"
+          ? link.getAttribute("data-week-href")
+          : link.getAttribute("data-month-href");
+      if (href) link.setAttribute("href", href);
+    });
+
     try {
       window.localStorage.setItem(VIEW_STORAGE_KEY, mode);
     } catch (_err) {}
@@ -91,10 +122,14 @@
 
   function initCalendarView() {
     if (!document.getElementById("calendar-grid-view")) return;
-    var saved = "grid";
+    var params = new URLSearchParams(window.location.search);
+    var saved = "month";
     try {
-      saved = window.localStorage.getItem(VIEW_STORAGE_KEY) || "grid";
+      saved = window.localStorage.getItem(VIEW_STORAGE_KEY) || "month";
     } catch (_err) {}
+    if (params.has("week") && !params.has("month")) {
+      saved = "week";
+    }
     applyCalendarView(saved);
   }
 
@@ -160,6 +195,149 @@
         container.appendChild(span);
       });
     });
+  }
+
+  /* ---- Live Uploaded Video Preview (YouTube Long, YouTube Short, TikTok) ---- */
+  var activeThumbObjectUrl = null;
+
+  function basename(raw) {
+    if (!raw) return "";
+    var clean = raw.trim().replace(/\\/g, "/");
+    var parts = clean.split("/");
+    return parts[parts.length - 1] || clean;
+  }
+
+  function formatPreviewDate(isoVal) {
+    if (!isoVal) return "Unscheduled";
+    var d = new Date(isoVal);
+    if (isNaN(d.getTime())) return isoVal.replace("T", " ");
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
+      " · " +
+      d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+  }
+
+  function updateVideoPreview() {
+    var root = document.querySelector("[data-video-preview]");
+    if (!root) return;
+
+    var titleInput = document.querySelector('input[name="title"]');
+    var descInput = document.querySelector('textarea[name="description"]');
+    var hashInput = document.querySelector('input[name="hashtags"]');
+    var channelSelect = document.querySelector('select[name="channel_slug"]');
+    var typeSelect = document.querySelector('select[name="content_type"]');
+    var schedInput = document.querySelector('input[name="scheduled_local"]');
+    var videoInput = document.querySelector('input[name="video_source"]');
+    var privacyRadio = document.querySelector('input[name="privacy"]:checked');
+
+    var title = (titleInput && titleInput.value.trim()) || "Untitled video";
+    var desc = (descInput && descInput.value.trim()) || "";
+    var hashtags =
+      (hashInput && hashInput.value.trim()) ||
+      root.getAttribute("data-hashtags") ||
+      "";
+    var contentType =
+      (typeSelect && typeSelect.value) ||
+      root.getAttribute("data-content-type") ||
+      "youtube_long";
+    var channelName = root.getAttribute("data-channel-name") || "Channel";
+    var channelSlug = root.getAttribute("data-channel-slug") || "channel";
+
+    if (channelSelect && channelSelect.selectedOptions && channelSelect.selectedOptions[0]) {
+      var opt = channelSelect.selectedOptions[0];
+      channelName = opt.getAttribute("data-name") || opt.textContent.trim();
+      channelSlug = opt.getAttribute("data-slug") || opt.value;
+    }
+
+    var privacy =
+      (privacyRadio && privacyRadio.value) ||
+      root.getAttribute("data-privacy") ||
+      "public";
+    var privacyLabel = privacy.charAt(0).toUpperCase() + privacy.slice(1);
+    var schedLabel = schedInput ? formatPreviewDate(schedInput.value) : (root.getAttribute("data-scheduled") || "");
+    var videoName = basename(
+      videoInput ? videoInput.value : (root.getAttribute("data-video-name") || "")
+    );
+
+    var isVertical = contentType === "youtube_short" || contentType === "short" || contentType === "tiktok";
+    var isTikTok = contentType === "tiktok";
+
+    var ytLongBox = document.getElementById("preview-youtube-long");
+    var verticalBox = document.getElementById("preview-vertical-box");
+    var badgeEl = document.getElementById("preview-format-badge");
+
+    if (ytLongBox) ytLongBox.style.display = isVertical ? "none" : "";
+    if (verticalBox) verticalBox.style.display = isVertical ? "" : "none";
+    if (badgeEl) {
+      badgeEl.textContent = isTikTok
+        ? "TikTok · 9:16"
+        : (isVertical ? "YouTube Short · 9:16" : "YouTube · 16:9");
+    }
+
+    // Populate YouTube 16:9 card
+    var elYtTitle = document.getElementById("pv-yt-title");
+    var elYtSub = document.getElementById("pv-yt-sub");
+    var elYtDesc = document.getElementById("pv-yt-desc");
+    var elYtAvatar = document.getElementById("pv-yt-avatar");
+    var elYtFile = document.getElementById("pv-yt-filename");
+
+    if (elYtTitle) elYtTitle.textContent = title;
+    if (elYtSub) elYtSub.textContent = channelName + " · " + privacyLabel + (schedLabel ? " · " + schedLabel : "");
+    if (elYtDesc) {
+      var combinedDesc = [desc, hashtags].filter(Boolean).join(" ");
+      elYtDesc.textContent = combinedDesc || "No description yet.";
+    }
+    if (elYtAvatar) elYtAvatar.textContent = (channelName.trim().charAt(0) || "A").toUpperCase();
+    if (elYtFile) elYtFile.textContent = videoName || "16:9 thumbnail preview";
+
+    // Populate Vertical 9:16 card (Shorts / TikTok)
+    var elVPlatform = document.getElementById("pv-v-platform");
+    var elVHandle = document.getElementById("pv-v-handle");
+    var elVCaption = document.getElementById("pv-v-caption");
+    var elVTags = document.getElementById("pv-v-tags");
+    var elVFile = document.getElementById("pv-v-filename");
+
+    if (elVPlatform) {
+      elVPlatform.textContent = isTikTok ? "TikTok" : "Shorts";
+      elVPlatform.style.color = isTikTok ? "var(--tt)" : "var(--yt)";
+    }
+    if (elVHandle) elVHandle.textContent = "@" + channelSlug;
+    if (elVCaption) elVCaption.textContent = isTikTok ? (desc || title) : title;
+    if (elVTags) elVTags.textContent = hashtags || (isVertical && !isTikTok ? "#shorts" : "");
+    if (elVFile) elVFile.textContent = videoName || "9:16 vertical preview";
+  }
+
+  function applyLocalThumbPreview(file) {
+    if (activeThumbObjectUrl) {
+      URL.revokeObjectURL(activeThumbObjectUrl);
+      activeThumbObjectUrl = null;
+    }
+    var imgs = document.querySelectorAll("[data-preview-thumb-img]");
+    var placeholders = document.querySelectorAll("[data-preview-placeholder]");
+    if (file) {
+      activeThumbObjectUrl = URL.createObjectURL(file);
+      imgs.forEach(function (img) {
+        img.src = activeThumbObjectUrl;
+        img.classList.add("is-visible");
+      });
+      placeholders.forEach(function (ph) {
+        ph.style.display = "none";
+      });
+    } else {
+      imgs.forEach(function (img) {
+        var serverSrc = img.getAttribute("data-server-src") || "";
+        if (serverSrc) {
+          img.src = serverSrc;
+          img.classList.add("is-visible");
+        } else {
+          img.removeAttribute("src");
+          img.classList.remove("is-visible");
+        }
+      });
+      placeholders.forEach(function (ph) {
+        var hasServer = ph.getAttribute("data-has-server-thumb") === "1";
+        ph.style.display = hasServer ? "none" : "";
+      });
+    }
   }
 
   /* ---- Offline Progressive Polling for [hx-get][hx-trigger^="every "] ---- */
@@ -258,7 +436,12 @@
       var picker = clearBtn.closest("[data-file-picker]");
       if (picker) {
         var inp = picker.querySelector('input[type="file"]');
-        if (inp) inp.value = "";
+        if (inp) {
+          inp.value = "";
+          if (inp.hasAttribute("data-thumb-preview-file")) {
+            applyLocalThumbPreview(null);
+          }
+        }
         syncFilePicker(picker);
       }
       return;
@@ -266,22 +449,104 @@
   });
 
   document.addEventListener("change", function (ev) {
-    if (ev.target.matches('[data-file-picker] input[type="file"]')) {
-      syncFilePicker(ev.target.closest("[data-file-picker]"));
+    var target = ev.target;
+    if (target.matches('[data-file-picker] input[type="file"]')) {
+      syncFilePicker(target.closest("[data-file-picker]"));
+    }
+    if (target.matches("[data-thumb-preview-file]")) {
+      applyLocalThumbPreview(target.files && target.files[0] ? target.files[0] : null);
+    }
+    if (target.matches('select[name="channel_slug"]')) {
+      var opt = target.selectedOptions && target.selectedOptions[0];
+      var typeSel = document.querySelector('select[name="content_type"]');
+      if (opt && typeSel) {
+        var plat = opt.getAttribute("data-platform");
+        if (plat === "tiktok" && typeSel.value !== "tiktok") {
+          typeSel.value = "tiktok";
+        } else if (plat === "youtube" && typeSel.value === "tiktok") {
+          typeSel.value = "youtube_long";
+        }
+      }
+      updateVideoPreview();
+    } else if (target.matches('select[name="content_type"], input[name="privacy"], input[name="scheduled_local"]')) {
+      updateVideoPreview();
     }
   });
 
   document.addEventListener("input", function (ev) {
-    if (ev.target.matches("[data-cal-search]")) {
-      applyCalendarSearch(ev.target.value);
+    var target = ev.target;
+    if (target.matches("[data-cal-search]")) {
+      applyCalendarSearch(target.value);
     }
-    if (ev.target.matches("[data-char-count], [data-tag-preview]")) {
+    if (target.matches("[data-char-count], [data-tag-preview]")) {
       updateCountersAndTags(document);
+    }
+    if (target.matches('input[name="title"], textarea[name="description"], input[name="hashtags"], input[name="video_source"], input[name="scheduled_local"]')) {
+      updateVideoPreview();
     }
   });
 
+  /* ---- Native Keyboard Shortcuts (ignored while typing in form controls) ---- */
+  function isTypingTarget(el) {
+    if (!el) return false;
+    var tag = (el.tagName || "").toLowerCase();
+    return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable;
+  }
+
   document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape") setSidebarOpen(false);
+    if (ev.key === "Escape") {
+      setSidebarOpen(false);
+      if (document.activeElement && document.activeElement.matches("[data-cal-search]")) {
+        document.activeElement.blur();
+      }
+      return;
+    }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || isTypingTarget(ev.target)) return;
+
+    var key = ev.key.toLowerCase();
+    if (key === "n") {
+      ev.preventDefault();
+      window.location.href = "/publications/new";
+    } else if (ev.key === "/") {
+      var search = document.querySelector("[data-cal-search]");
+      if (search) {
+        ev.preventDefault();
+        search.focus();
+      }
+    } else if (key === "m" || key === "g") {
+      if (document.getElementById("calendar-grid-view")) {
+        ev.preventDefault();
+        applyCalendarView("month");
+      }
+    } else if (key === "w") {
+      if (document.getElementById("calendar-week-view")) {
+        ev.preventDefault();
+        applyCalendarView("week");
+      }
+    } else if (key === "l") {
+      if (document.getElementById("calendar-list-view")) {
+        ev.preventDefault();
+        applyCalendarView("list");
+      }
+    } else if (ev.key === "[") {
+      var prev = document.getElementById("cal-prev-btn");
+      if (prev) {
+        ev.preventDefault();
+        window.location.href = prev.getAttribute("href");
+      }
+    } else if (ev.key === "]") {
+      var next = document.getElementById("cal-next-btn");
+      if (next) {
+        ev.preventDefault();
+        window.location.href = next.getAttribute("href");
+      }
+    } else if (key === "t") {
+      var today = document.getElementById("cal-today-btn");
+      if (today) {
+        ev.preventDefault();
+        window.location.href = today.getAttribute("href");
+      }
+    }
   });
 
   function initAll(root) {
@@ -289,6 +554,7 @@
     initCalendarView();
     initFilePickers(root);
     updateCountersAndTags(root);
+    updateVideoPreview();
     initOfflinePolling(root);
   }
 
