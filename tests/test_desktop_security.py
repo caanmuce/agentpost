@@ -89,6 +89,35 @@ def test_desktop_shutdown_endpoint_requires_ephemeral_token(tmp_path):
         assert triggered == [True]
 
 
+def test_desktop_shutdown_works_even_when_api_token_is_set(tmp_path):
+    settings = Settings(data_dir=tmp_path / "sec_shutdown_tok", api_token="INHERITED_SECRET")
+    triggered: list[bool] = []
+    app = create_app(
+        settings,
+        start_worker=False,
+        desktop_mode=True,
+        shutdown_token="EPHEMERAL_SHUTDOWN_TOK",
+        on_shutdown_request=lambda: triggered.append(True),
+    )
+
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        # Wrong shutdown token still gets 401
+        bad = client.post(
+            "/api/desktop/shutdown",
+            headers={"X-AgentPost-Shutdown-Token": "WRONG"},
+        )
+        assert bad.status_code == 401
+        assert triggered == []
+
+        # Valid shutdown token succeeds even without Bearer Authorization
+        ok = client.post(
+            "/api/desktop/shutdown",
+            headers={"X-AgentPost-Shutdown-Token": "EPHEMERAL_SHUTDOWN_TOK"},
+        )
+        assert ok.status_code == 200
+        assert triggered == [True]
+
+
 def test_auth_job_registry_runs_outside_event_loop_and_supports_cancel():
     registry = AuthJobRegistry(default_timeout_seconds=10.0)
     started = threading.Event()

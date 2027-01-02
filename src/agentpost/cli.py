@@ -408,6 +408,7 @@ def cmd_serve(
         if srv is not None:
             srv.should_exit = True
 
+    cfg = cfg.model_copy(update={"host": bind_host, "port": bind_port})
     web_app = create_app(
         cfg,
         start_worker=True,

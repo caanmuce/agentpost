@@ -844,21 +844,35 @@ def create_app(
 
     def _build_mcp_context(request: Request) -> dict[str, Any]:
         import os
+        import shlex
 
         active_port = request.url.port or settings.port
         sidecar_path = os.environ.get("AGENTPOST_SIDECAR_PATH", "").strip()
-        is_ephemeral = sidecar_path.startswith(("/tmp/.mount_", "/Volumes/"))
+        is_ephemeral = (
+            sidecar_path.startswith(("/tmp/.mount_", "/Volumes/"))
+            or "/AppTranslocation/" in sidecar_path
+            or "/.mount_" in sidecar_path
+        )
         mcp_http_url = f"http://127.0.0.1:{active_port}/mcp"
         mcp_command = (
             sidecar_path
             if (desktop_mode and sidecar_path and not is_ephemeral)
             else "agentpost"
         )
+        is_windows_path = "\\" in mcp_command or (
+            len(mcp_command) >= 2 and mcp_command[1] == ":" and mcp_command[0].isalpha()
+        )
+        if is_windows_path:
+            escaped_win = mcp_command.replace('"', '\\"')
+            mcp_command_cli = f'"{escaped_win}"'
+        else:
+            mcp_command_cli = shlex.quote(mcp_command)
         return {
             "active_port": active_port,
             "non_default_port": active_port != 8765,
             "mcp_http_url": mcp_http_url,
             "mcp_command": mcp_command,
+            "mcp_command_cli": mcp_command_cli,
             "is_ephemeral_mount": is_ephemeral,
         }
 
@@ -1201,24 +1215,24 @@ def create_app(
                     "message": job.message,
                 }
             )
+        notice_cls = "notice notice--error" if job.status == "failed" else "notice"
         poll_attr = (
             f'hx-get="/jobs/{job.id}" hx-trigger="every 2s" hx-swap="outerHTML"'
             if job.status == "running"
             else ""
         )
-        cancel_btn = (
-            f'<form method="post" action="/jobs/{job.id}/cancel" style="margin:0;display:inline;">'
-            '<button type="submit" class="btn-danger" style="padding:0.25rem 0.6rem;">'
-            "Cancel</button></form>"
-            if job.status == "running"
-            else '<a href="/channels" class="btn btn-secondary" '
-            'style="padding:0.25rem 0.6rem;">Refresh</a>'
-        )
         from markupsafe import escape
 
+        cancel_btn = (
+            f'<form method="post" action="/jobs/{job.id}/cancel" style="margin:0;display:inline;">'
+            f'<input type="hidden" name="_csrf_token" value="{escape(csrf_token)}" />'
+            '<button type="submit" class="btn-danger btn-xs">'
+            "Cancel</button></form>"
+            if job.status == "running"
+            else '<a href="/channels" class="btn btn-secondary btn-xs">Refresh</a>'
+        )
         html = (
-            f'<div class="alert" {poll_attr} style="display:flex;justify-content:space-between;'
-            f'align-items:center;gap:0.75rem;">'
+            f'<div class="{notice_cls}" {poll_attr}>'
             f"<span><strong>{escape(job.kind)}</strong> ({escape(job.status)}): "
             f"{escape(job.message)}</span>{cancel_btn}</div>"
         )

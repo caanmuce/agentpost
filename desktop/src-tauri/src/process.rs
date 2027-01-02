@@ -126,6 +126,10 @@ impl SidecarProcess {
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
 
+        // Desktop sidecar binds exclusively to loopback and is controlled by the local WebView
+        // and tray menu; strip any inherited AGENTPOST_API_TOKEN so local UI/tray calls don't 401.
+        cmd.env_remove("AGENTPOST_API_TOKEN");
+
         for (k, v) in envs {
             cmd.env(k, v);
         }
@@ -333,5 +337,32 @@ mod tests {
         // Signal 0 on the negative pgid returns ESRCH (-1) once every process in the group is gone.
         let alive = unsafe { libc::kill(-pgid, 0) };
         assert_eq!(alive, -1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_spawn_strips_inherited_api_token_env() {
+        // Verify that an inherited AGENTPOST_API_TOKEN does not leak into the loopback sidecar.
+        std::env::set_var("AGENTPOST_API_TOKEN", "INHERITED_SYNTH_TOKEN");
+        let mut proc = SidecarProcess::spawn(
+            Path::new("/bin/sh"),
+            &[
+                "-c",
+                "if [ -z \"${AGENTPOST_API_TOKEN:-}\" ]; then echo token_cleared >&2; else echo token_leaked >&2; fi",
+            ],
+            &[],
+        )
+        .expect("spawn env check");
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while proc.try_exit_code().is_none() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(25));
+        }
+        thread::sleep(Duration::from_millis(50));
+        std::env::remove_var("AGENTPOST_API_TOKEN");
+
+        let tail = proc.stderr_tail();
+        assert!(tail.contains("token_cleared"), "unexpected stderr: {tail}");
+        assert!(!tail.contains("token_leaked"), "unexpected stderr: {tail}");
     }
 }

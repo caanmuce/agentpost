@@ -269,7 +269,7 @@
           <pre><code id="mcp-code-http">{
   "mcpServers": {
     "agentpost": {
-      "url": "{{ mcp_ctx.mcp_http_url }}"
+      "url": {{ mcp_ctx.mcp_http_url | tojson }}
     }
   }
 }</code></pre>
@@ -291,7 +291,7 @@
             <pre><code id="mcp-code-ag">{
   "mcpServers": {
     "agentpost": {
-      "command": "{{ mcp_ctx.mcp_command }}",
+      "command": {{ mcp_ctx.mcp_command | tojson }},
       "args": ["mcp"]
     }
   }
@@ -305,7 +305,7 @@
               <span>Terminal</span>
               <button type="button" class="btn btn-secondary btn-xs" data-copy-target="mcp-code-claude"><span data-copy-label>Copy</span></button>
             </div>
-            <pre><code id="mcp-code-claude">claude mcp add agentpost -- {{ mcp_ctx.mcp_command }} mcp</code></pre>
+            <pre><code id="mcp-code-claude">claude mcp add agentpost -- {{ mcp_ctx.mcp_command_cli }} mcp</code></pre>
           </div>
         </div>
 
@@ -316,7 +316,7 @@
               <button type="button" class="btn btn-secondary btn-xs" data-copy-target="mcp-code-codex"><span data-copy-label>Copy</span></button>
             </div>
             <pre><code id="mcp-code-codex">[mcp_servers.agentpost]
-command = "{{ mcp_ctx.mcp_command }}"
+command = {{ mcp_ctx.mcp_command | tojson }}
 args = ["mcp"]</code></pre>
           </div>
         </div>
@@ -330,7 +330,7 @@ args = ["mcp"]</code></pre>
             <pre><code id="mcp-code-http-std">{
   "mcpServers": {
     "agentpost": {
-      "url": "{{ mcp_ctx.mcp_http_url }}"
+      "url": {{ mcp_ctx.mcp_http_url | tojson }}
     }
   }
 }</code></pre>

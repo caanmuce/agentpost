@@ -344,7 +344,19 @@
   var activePollers = new WeakSet();
 
   function initOfflinePolling(root) {
-    (root || document).querySelectorAll("[hx-get][hx-trigger]").forEach(function (el) {
+    var scope = root || document;
+    var targets = [];
+    if (
+      scope !== document &&
+      typeof scope.matches === "function" &&
+      scope.matches("[hx-get][hx-trigger]")
+    ) {
+      targets.push(scope);
+    }
+    scope.querySelectorAll("[hx-get][hx-trigger]").forEach(function (el) {
+      targets.push(el);
+    });
+    targets.forEach(function (el) {
       if (activePollers.has(el)) return;
       var trigger = el.getAttribute("hx-trigger") || "";
       var match = trigger.match(/^every\s+(\d+)s$/i);
