@@ -136,6 +136,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout repository (for tags and CHANGELOG.md)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download all platform artifacts
         uses: actions/download-artifact@v4
         with:
@@ -153,11 +158,70 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          cat <<'EOF' > release-notes.md
-          ## AgentPost Desktop Release
+          PREV_TAG="$(git tag --list 'v*' --sort=-v:refname | awk -v cur="${TAG}" 'found { print; exit } $0 == cur { found = 1 }')"
 
-          Self-hosted, **AGPL-3.0-only** open-source (with optional commercial licensing), MCP-first video scheduler and uploader for YouTube (Long + Shorts) and TikTok.
+          # Extract matching section from CHANGELOG.md if maintained for this tag
+          CURATED_NOTES="$(python3 - "${TAG}" <<'PY'
+          import pathlib, re, sys
 
+          tag = sys.argv[1]
+          bare = tag.lstrip("v")
+          path = pathlib.Path("CHANGELOG.md")
+          if not path.is_file():
+              sys.exit(0)
+          text = path.read_text(encoding="utf-8")
+          pattern = re.compile(
+              rf"^##\s+\[?(?:v?{re.escape(bare)})\]?(?:\s+-\s+.*)?\s*$",
+              re.MULTILINE,
+          )
+          m = pattern.search(text)
+          if not m:
+              sys.exit(0)
+          rest = text[m.end():]
+          nxt = re.search(r"^##\s+", rest, re.MULTILINE)
+          body = rest[:nxt.start()] if nxt else rest
+          print(body.strip())
+          PY
+          )"
+
+          # Generate GitHub PR list and full comparison link since previous release tag
+          if [ -n "${PREV_TAG}" ]; then
+            GH_NOTES="$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="${TAG}" \
+              -f previous_tag_name="${PREV_TAG}" \
+              --jq '.body' || true)"
+          else
+            GH_NOTES="$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="${TAG}" \
+              --jq '.body' || true)"
+          fi
+
+          {
+            echo "## AgentPost Desktop Release (\`${TAG}\`)"
+            echo ""
+            echo "Self-hosted, **AGPL-3.0-only** open-source (with optional commercial licensing), MCP-first video scheduler and uploader for YouTube (Long + Shorts) and TikTok."
+            echo ""
+            if [ -n "${CURATED_NOTES}" ]; then
+              if [ -n "${PREV_TAG}" ]; then
+                echo "### Highlights since \`${PREV_TAG}\`"
+              else
+                echo "### Highlights"
+              fi
+              echo ""
+              printf '%s\n\n' "${CURATED_NOTES}"
+            fi
+            if [ -n "${GH_NOTES}" ]; then
+              printf '%s\n\n' "${GH_NOTES}"
+            elif [ -n "${PREV_TAG}" ]; then
+              echo "### Commits since \`${PREV_TAG}\`"
+              echo ""
+              git log --no-merges --pretty=format:"- %s (%h)" "${PREV_TAG}..${TAG}"
+              echo ""
+              echo ""
+              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${TAG}"
+              echo ""
+            fi
+            cat <<'EOF'
           ### Included Installers
           - **Windows (x64):** `.exe` (NSIS installer) and `.msi`
           - **macOS (Apple Silicon arm64):** `.dmg`
@@ -176,6 +240,7 @@ jobs:
           ### License
           Licensed under **GNU AGPL-3.0-only** (`LICENSE`), with an optional commercial license available for closed/proprietary integrations — see `LICENSE-NOTICE.md`.
           EOF
+          } > release-notes.md
 
           gh release create "${TAG}" all-artifacts/* \
             --repo "${GITHUB_REPOSITORY}" \

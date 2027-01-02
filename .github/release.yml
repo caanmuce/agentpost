@@ -1,0 +1,24 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+  categories:
+    - title: Security
+      labels:
+        - security
+    - title: New Features & UI
+      labels:
+        - enhancement
+        - feature
+        - ui
+    - title: Bug Fixes
+      labels:
+        - bug
+        - fix
+    - title: Desktop & Packaging
+      labels:
+        - desktop
+        - packaging
+    - title: Other Changes
+      labels:
+        - "*"
